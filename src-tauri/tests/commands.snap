@@ -368,6 +368,9 @@ jdk_download_location                        always             project_host bin
 jdk_download_releases                        always             project_host bindings async
 jdk_download_vendors                         always             project_host bindings sync
 jdtls_required_java                          always             project_host bindings async
+jupyter_server_add                           trusted            project_host bindings async
+jupyter_server_remove                        always             project_host bindings sync
+jupyter_servers                              trusted            project_host bindings async
 jvm_file_presentations                       always             project_host bindings async
 languages                                    always             desktop      bindings sync
 light_edit_open                              always             desktop      bindings async
@@ -574,6 +577,7 @@ proxy_check_connection                       always             desktop      bin
 pypi_package                                 outside_restricted project_host bindings async
 pypi_search                                  outside_restricted project_host bindings async
 python_requirements                          trusted            project_host bindings async
+python_route_sources                         trusted            desktop      bindings async
 recent_files                                 always             project_host bindings sync
 recent_project_groups                        always             desktop      bindings sync
 recent_projects                              always             desktop      bindings async
@@ -609,6 +613,7 @@ remove_recent                                always             project_host bin
 remove_recent_project                        always             desktop      bindings sync
 replace_in_files                             trusted            project_host bindings async
 replace_preview                              trusted            project_host bindings async
+rst_preview                                  trusted            project_host bindings async
 ruff_fix                                     trusted            project_host bindings async
 ruff_fix_text                                trusted            project_host bindings async
 run_application_build                        trusted            project_host bindings async
@@ -844,6 +849,7 @@ vcs_shelf_rename                             trusted            project_host bin
 vcs_shelve                                   trusted            project_host bindings async
 vcs_shelves                                  always             project_host bindings async
 vcs_signing_config                           always             project_host bindings async
+vcs_ssh_signing_keys                         trusted            project_host bindings async
 vcs_stage                                    trusted            project_host bindings async
 vcs_stage_formatted_text                     trusted            project_host bindings async
 vcs_stage_hunks                              trusted            project_host bindings async
