@@ -284,6 +284,8 @@ describe("catalogs", () => {
   const OWN_SCRIPT = new Set(["zh", "ko"]);
   /** Product names intentionally kept as written in every locale. */
   const SAME_AS_ENGLISH = new Set([
+    // PostgreSQL storage parameters, the placeholder of Modify Table's Storage options field.
+    "fillfactor=70, autovacuum_enabled=false",
     // GitHub's product name, the title of its tool window.
     "GitHub Actions",
     "Flutter DevTools",
@@ -303,6 +305,8 @@ describe("catalogs", () => {
     // The OpenPGP signing format, in Configure GPG Signature.
     "OpenPGP",
     "URL",
+    // The character set's name, as the Memory View's text column header.
+    "ASCII",
     "ID:",
     "Code Vision",
     "JUnit",
