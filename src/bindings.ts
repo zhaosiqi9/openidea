@@ -1924,8 +1924,9 @@ export const commands = {
 	/**
 	 *  Creates a Python environment and streams its output through `on_output`.
 	 *  With Pipenv, `install_packages` also installs the packages declared in the project's `Pipfile`.
+	 *  With venv / uv, `system_site_packages` lets the environment see the base interpreter's packages.
 	 */
-	sdkPythonCreateVenv: (tool: VenvTool, base: string, location: string, installPackages: boolean, request: RequestId, onOutput: Channel<string>) => typedError<Sdk, IdeError>(__TAURI_INVOKE("sdk_python_create_venv", { tool, base, location, installPackages, request, onOutput })),
+	sdkPythonCreateVenv: (tool: VenvTool, base: string, location: string, installPackages: boolean, systemSitePackages: boolean, request: RequestId, onOutput: Channel<string>) => typedError<Sdk, IdeError>(__TAURI_INVOKE("sdk_python_create_venv", { tool, base, location, installPackages, systemSitePackages, request, onOutput })),
 	/**  The interpreter the project uses: the configured one, else its virtualenv. */
 	sdkPythonEffective: (near: string | null) => typedError<string | null, IdeError>(__TAURI_INVOKE("sdk_python_effective", { near })),
 	/**  The environments the window's project defines for Hatch, `default` first (hatch must be on PATH). */
@@ -2283,6 +2284,8 @@ export const commands = {
 	vcsInvalidateLogSignatures: (repo: string) => typedError<null, IdeError>(__TAURI_INVOKE("vcs_invalidate_log_signatures", { repo })),
 	/**  Keeps the prepared amend commit after a conflicting history replay. */
 	vcsKeepAmendCommit: (repo: string, commit: string) => typedError<string, IdeError>(__TAURI_INVOKE("vcs_keep_amend_commit", { repo, commit })),
+	/**  Git LFS files of the repository still checked out as pointer files, and whether git-lfs runs. */
+	vcsLfsStatus: (repo: string, request: RequestId) => typedError<LfsStatus, IdeError>(__TAURI_INVOKE("vcs_lfs_status", { repo, request })),
 	/**  Gutter change markers for a file, computed against its current (unsaved) text. */
 	vcsLineHunks: (path: string) => typedError<LineHunk[], IdeError>(__TAURI_INVOKE("vcs_line_hunks", { path })),
 	vcsLog: (repo: string | null, query: LogQuery) => typedError<Commit_Serialize[], IdeError>(__TAURI_INVOKE("vcs_log", { repo, query })),
@@ -3810,6 +3813,8 @@ export type AppearanceSettings_Deserialize = {
 	widescreenToolWindows?: boolean,
 	/**  Each tool window keeps its own size; off, the windows of a side share one. */
 	rememberToolWindowSizes?: boolean,
+	/**  Tool window shortcuts hide an open unfocused window right away instead of focusing it first. */
+	toggleToolWindowsOnShortcut?: boolean,
 	/**  View › Appearance › Toolbar; hidden leaves IDEA's compact window header. */
 	showMainToolbar?: boolean,
 	showStatusBar?: boolean,
@@ -3889,6 +3894,8 @@ export type AppearanceSettings_Serialize = {
 	widescreenToolWindows: boolean,
 	/**  Each tool window keeps its own size; off, the windows of a side share one. */
 	rememberToolWindowSizes: boolean,
+	/**  Tool window shortcuts hide an open unfocused window right away instead of focusing it first. */
+	toggleToolWindowsOnShortcut: boolean,
 	/**  View › Appearance › Toolbar; hidden leaves IDEA's compact window header. */
 	showMainToolbar: boolean,
 	showStatusBar: boolean,
@@ -9354,7 +9361,8 @@ export type JetBrainsSettings = {
 	entries: string[],
 	/**
 	 *  Entry name → text, for the files OpenIDEA reads: `colors/*.icls`, `keymaps/*.xml`,
-	 *  `codestyles/*.xml`, `templates/*.xml` and some of `options/`.
+	 *  `codestyles/*.xml`, `templates/*.xml`, `inspection/*.xml`, some of `options/`, and the plugin lists
+	 *  `installed.txt` and `disabled_plugins.txt` (plugin ids, one per line).
 	 */
 	files: { [key in string]: string },
 };
@@ -9922,6 +9930,13 @@ export type Launch_Serialize = {
 };
 
 export type LegacyPasswordAction = "check" | "retry" | "removePlaintext";
+
+export type LfsStatus = {
+	/**  `git lfs` runs. */
+	installed: boolean,
+	/**  LFS-tracked files (repository-relative) whose checkout is still a pointer file. */
+	pointers: string[],
+};
 
 /**  One SDK or library with its source folders (`< Python 3.12 (.venv) >`). */
 export type LibraryGroup = {
@@ -12830,6 +12845,12 @@ export type RemoteLaunch = {
 export type RemoteOp = { op: "fetch"; 
 /**  The incoming-commit poll keeps Git's tag handling and uses saved credentials only. */
 background?: boolean; report?: boolean; skipRemotes?: string[] } | { op: "fetchRemote"; remote: string; report?: boolean } | { op: "fetchPushTarget"; selection: PushSelection } | { op: "unshallow" } | { op: "pull"; rebase: boolean; expectedBranch?: string | null } | { op: "updateProjectBranch"; rebase: boolean } | { op: "updateSubmodule"; parent: string } | 
+/**  Git › Pull LFS Objects. */
+{ op: "pullLfs" } | 
+/**  Git › Submodules › Initialize Submodules. */
+{ op: "initSubmodules" } | 
+/**  Git › Submodules › Sync Submodule URLs. */
+{ op: "syncSubmodules" } | 
 /**  Update Project › Reset to the Remote Branch. */
 { op: "resetToUpstream" } | { op: "push"; force_with_lease: boolean; set_upstream: boolean; 
 /**  Push dialog › Push tags. */
@@ -15098,6 +15119,10 @@ export type VcsRoot = {
 	headCommit: string | null,
 	/**  The history ends at a shallow boundary rather than at the initial commit. */
 	shallow?: boolean,
+	/**  The root `.gitattributes` tracks files with Git LFS. */
+	lfs?: boolean,
+	/**  Submodules (repository-relative) whose checkout was never initialized. */
+	uninitializedSubmodules?: string[],
 	/**  Remote availability is unknown in Restricted Mode or when config cannot be read. */
 	hasRemotes?: boolean | null,
 	/**  Conflicts staged during the current operation that can be reopened. */
@@ -15137,6 +15162,7 @@ export type VenvTool =
 /**
  *  `conda create -n <name> -y` for a bare name, else `-p <location>`, with the conda of the
  *  base interpreter's installation, else the one on PATH, `CONDA_EXE` or a default install.
+ *  The base may also be a bare version such as `3.12`, which conda downloads.
  */
 "conda" | 
 /**  `pipenv --python <base>` in the project (pipenv must be on PATH). */
