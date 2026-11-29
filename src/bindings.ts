@@ -374,6 +374,7 @@ export const commands = {
 	/**  Cucumber feature files and step definition files, for step navigation. */
 	cucumberSources: () => typedError<StepSource[], IdeError>(__TAURI_INVOKE("cucumber_sources")),
 	dbApplyEdits: (id: string, schema: string, table: string, edits: DbRowEdit[]) => typedError<number | null, IdeError>(__TAURI_INVOKE("db_apply_edits", { id, schema, table, edits })),
+	dbApproveDucklakeSource: (source: DataSource_Deserialize) => typedError<null, IdeError>(__TAURI_INVOKE("db_approve_ducklake_source", { source })),
 	/**  Records the exact helper and destination reviewed in the local data-source dialog. */
 	dbApproveExternalTunnel: (source: DataSource_Deserialize) => typedError<null, IdeError>(__TAURI_INVOKE("db_approve_external_tunnel", { source })),
 	dbApproveJdbcSource: (source: DataSource_Deserialize) => typedError<null, IdeError>(__TAURI_INVOKE("db_approve_jdbc_source", { source })),
@@ -388,6 +389,7 @@ export const commands = {
 	/**  The project view root for every data source's query consoles (`<dataDir>/consoles/db`). */
 	dbConsolesDir: () => typedError<IpcPath, IdeError>(__TAURI_INVOKE("db_consoles_dir")),
 	dbCreateDatabase: (id: string, template: string, statement: string) => typedError<null, IdeError>(__TAURI_INVOKE("db_create_database", { id, template, statement })),
+	dbCreateDucklake: (jdbcDriver: string, directory: string) => typedError<null, IdeError>(__TAURI_INVOKE("db_create_ducklake", { jdbcDriver, directory })),
 	dbDatabaseCatalog: (id: string, database: string) => typedError<DbCatalogSchema[], IdeError>(__TAURI_INVOKE("db_database_catalog", { id, database })),
 	dbDatabases: (id: string) => typedError<DbDatabases, IdeError>(__TAURI_INVOKE("db_databases", { id })),
 	dbDdl: (id: string, schema: string, table: string) => typedError<string, IdeError>(__TAURI_INVOKE("db_ddl", { id, schema, table })),
@@ -463,6 +465,7 @@ export const commands = {
 	/**  The version line of the executable at `path`. */
 	dbToolVersion: (path: string) => typedError<string, IdeError>(__TAURI_INVOKE("db_tool_version", { path })),
 	dbTrustSshHost: (id: string) => typedError<null, IdeError>(__TAURI_INVOKE("db_trust_ssh_host", { id })),
+	dbWorkspaceJoin: (request: RequestId, driver: string, plan: DbWorkspaceJoinPlan) => typedError<DbQueryResult, IdeError>(__TAURI_INVOKE("db_workspace_join", { request, driver, plan })),
 	/**  Attach to Process: the user's processes a debugger can attach to. */
 	debugAttachableProcesses: () => typedError<AttachableProcess[], IdeError>(__TAURI_INVOKE("debug_attachable_processes")),
 	/**  Last known verification states of a file's breakpoints (refetch on `breakpointsChanged`). */
@@ -5628,6 +5631,7 @@ export type DataSource_Deserialize = {
 	properties?: DbProperty[],
 	/**  Snowflake settings (`None`: not a Snowflake data source, or all defaults). */
 	snowflake?: DbSnowflake | null,
+	duckLake?: DbDuckLake_Deserialize | null,
 	/**
 	 *  Stored app-wide and listed in every project. Implied by the file it is read from,
 	 *  so not written to it.
@@ -5675,6 +5679,7 @@ export type DataSource_Serialize = {
 	properties: DbProperty[],
 	/**  Snowflake settings (`None`: not a Snowflake data source, or all defaults). */
 	snowflake: DbSnowflake | null,
+	duckLake?: DbDuckLake_Serialize | null,
 	/**
 	 *  Stored app-wide and listed in every project. Implied by the file it is read from,
 	 *  so not written to it.
@@ -5787,6 +5792,29 @@ export type DbDriver = "sqlite" | "postgres" |
 "sqlServer" | "clickhouse" | 
 /**  Oracle Database (pure-Rust thin driver, no client library). */
 "oracle" | "snowflake" | "jdbc";
+
+/**  How to open an existing DuckLake catalog read-only through DuckDB. */
+export type DbDuckLake = DbDuckLake_Serialize | DbDuckLake_Deserialize;
+
+export type DbDuckLakeKind = "file" | "secret";
+
+/**  How to open an existing DuckLake catalog read-only through DuckDB. */
+export type DbDuckLake_Deserialize = {
+	kind: DbDuckLakeKind,
+	/**  A local catalog file or an existing DuckDB secret name. */
+	value: string,
+	/**  An existing local data directory overriding the catalog's data path. */
+	dataPath?: string | null,
+};
+
+/**  How to open an existing DuckLake catalog read-only through DuckDB. */
+export type DbDuckLake_Serialize = {
+	kind: DbDuckLakeKind,
+	/**  A local catalog file or an existing DuckDB secret name. */
+	value: string,
+	/**  An existing local data directory overriding the catalog's data path. */
+	dataPath?: string | null,
+};
 
 export type DbDumpContent = "all" | "schemaOnly" | "dataOnly";
 
@@ -6303,6 +6331,37 @@ export type DbTruncatedCell = {
 export type DbTxMode = "auto" | "manual";
 
 export type DbVisibilityChange = { kind: "databases"; selection: DbSchemaSelection } | { kind: "schemas"; selection: DbSchemaSelection } | { kind: "databaseSchemas"; database: string; selection: DbSchemaSelection | null };
+
+export type DbWorkspaceJoinColumn = {
+	relation: number,
+	column: string,
+};
+
+export type DbWorkspaceJoinCondition = {
+	/**  The right relation is the next table in the chain. */
+	left: DbWorkspaceJoinColumn,
+	rightColumn: string,
+};
+
+export type DbWorkspaceJoinPlan = {
+	tables: DbWorkspaceJoinRelation[],
+	joins: DbWorkspaceJoinCondition[],
+	/**  None expands all relations in FROM/JOIN order. */
+	projection: DbWorkspaceJoinProjection[] | null,
+};
+
+export type DbWorkspaceJoinProjection = {
+	relation: number,
+	/**  None expands this relation's columns in source order. */
+	column: string | null,
+};
+
+export type DbWorkspaceJoinRelation = {
+	sourceId: string,
+	database: string,
+	schema: string,
+	table: string,
+};
 
 /**  What a session's adapter supports, for enabling actions. */
 export type DebugCapabilities = {
@@ -15045,6 +15104,8 @@ export type TerminalSettings = {
 	mouseReporting?: boolean,
 	copyOnSelection?: boolean,
 	pasteOnMiddleClick?: boolean,
+	/**  Right-click pastes instead of opening the context menu (Ctrl or Shift + right-click still opens it). */
+	rightClickPaste?: boolean,
 	overrideIdeShortcuts?: boolean,
 	shellIntegration?: boolean,
 	highlightHyperlinks?: boolean,
