@@ -1289,6 +1289,12 @@ export const commands = {
 	navResolveModule: (name: string, from: IpcPath) => typedError<string | null, IdeError>(__TAURI_INVOKE("nav_resolve_module", { name, from })),
 	notebookCellDocs: (id: string) => typedError<NotebookCellDoc[], IdeError>(__TAURI_INVOKE("notebook_cell_docs", { id })),
 	notebookClose: (id: string) => typedError<null, IdeError>(__TAURI_INVOKE("notebook_close", { id })),
+	/**
+	 *  Debug Cell: a debug session named `name` on the notebook's kernel, starting the kernel
+	 *  when none runs. The caller then runs the cell; ending the session leaves the kernel and
+	 *  its state running.
+	 */
+	notebookDebugStart: (id: string, python: string | null, name: string, justMyCode: boolean) => typedError<DebugSessionId, IdeError>(__TAURI_INVOKE("notebook_debug_start", { id, python, name, justMyCode })),
 	notebookEdit: (id: string, version: number, edit: NotebookEdit) => typedError<NotebookSnapshot, IdeError>(__TAURI_INVOKE("notebook_edit", { id, version, edit })),
 	notebookExecute: (id: string, cells: string[], python: string | null, request: RequestId, onOutput: Channel<NotebookOutputEvent>) => typedError<NotebookSnapshot, IdeError>(__TAURI_INVOKE("notebook_execute", { id, cells, python, request, onOutput })),
 	notebookGet: (id: string) => typedError<NotebookSnapshot, IdeError>(__TAURI_INVOKE("notebook_get", { id })),
@@ -1827,6 +1833,8 @@ export const commands = {
 	runTomcatUpdate: (config: RunConfig_Deserialize, mode: string) => typedError<null, IdeError>(__TAURI_INVOKE("run_tomcat_update", { config, mode })),
 	/**  Temporary configurations as they are kept between sessions: without what settings derived. */
 	runWithoutDerived: (configs: RunConfig_Deserialize[]) => typedError<RunConfig_Serialize[], IdeError>(__TAURI_INVOKE("run_without_derived", { configs })),
+	/**  The tests of an `xcodebuild test` result bundle, as `xcresulttool` reports them (JSON). */
+	runXcodeTestResults: (bundle: string) => typedError<string, IdeError>(__TAURI_INVOKE("run_xcode_test_results", { bundle })),
 	/**  The project generators File › New Project offers, in list order. */
 	scaffoldCatalog: () => __TAURI_INVOKE<GeneratorInfo[]>("scaffold_catalog"),
 	/**
@@ -2029,6 +2037,17 @@ export const commands = {
 	 *  re-reads its effective settings.
 	 */
 	settingsSet: (scope: SettingsScope, key: string, value: string) => typedError<Settings_Serialize, IdeError>(__TAURI_INVOKE("settings_set", { scope, key, value })),
+	/**  Whether the settings differ from what this computer last synced (no network). */
+	settingsSyncHasLocalChanges: (storage: { [key in string]: { [key in string]: string } }) => typedError<boolean, IdeError>(__TAURI_INVOKE("settings_sync_has_local_changes", { storage })),
+	/**
+	 *  Settings › Settings Sync › Sync Now, or an automatic sync. `storage`: the frontend's syncable
+	 *  entries by category. `interactive`: whether git may ask for credentials.
+	 */
+	settingsSyncNow: (storage: { [key in string]: { [key in string]: string } }, mode: "merge" | 
+/**  The repository's settings replace this machine's. */
+"replaceLocal" | 
+/**  This machine's settings replace the repository's. */
+"replaceRemote" | null, interactive: boolean) => typedError<SettingsSyncOutcome_Serialize, IdeError>(__TAURI_INVOKE("settings_sync_now", { storage, mode, interactive })),
 	/**  When a balloon is shown and OpenIDEA is unfocused, mirror it to the OS. */
 	showSystemNotification: (title: string, body: string) => typedError<null, IdeError>(__TAURI_INVOKE("show_system_notification", { title, body })),
 	/**
@@ -2663,6 +2682,21 @@ export const commands = {
 	target: RemoteTarget,
 	path: string,
 } | null>("wsl_resolve", { path }),
+	/**
+	 *  Writes the BSP config at the project root with `tool`, then restarts the project's
+	 *  sourcekit-lsp so it reads it.
+	 */
+	xcodeBspGenerate: (tool: string, container: string) => typedError<null, IdeError>(__TAURI_INVOKE("xcode_bsp_generate", { tool, container })),
+	/**
+	 *  What the project root needs for code insight in its Xcode project; `None` when it has no
+	 *  Xcode project, or already has a BSP config.
+	 */
+	xcodeBspSetup: () => typedError<{
+	/**  The `.xcworkspace` (preferred) or `.xcodeproj` the config is generated for. */
+	container: string,
+	/**  The generator found on `PATH`; `None`: neither is installed. */
+	tool: string | null,
+} | null, IdeError>(__TAURI_INVOKE("xcode_bsp_setup")),
 };
 
 /* Types */
@@ -13799,6 +13833,64 @@ export type SettingsImport_Serialize = {
 
 export type SettingsScope = "global" | "project";
 
+/**  How the first sync with a repository that already holds settings treats them. */
+export type SettingsSyncMode = "merge" | 
+/**  The repository's settings replace this machine's. */
+"replaceLocal" | 
+/**  This machine's settings replace the repository's. */
+"replaceRemote";
+
+export type SettingsSyncOutcome = SettingsSyncOutcome_Serialize | SettingsSyncOutcome_Deserialize;
+
+export type SettingsSyncOutcome_Deserialize = {
+	result: SettingsSyncResult,
+	/**  Effective settings of the calling window when the sync changed them. */
+	settings: Settings_Deserialize | null,
+};
+
+export type SettingsSyncOutcome_Serialize = {
+	result: SettingsSyncResult,
+	/**  Effective settings of the calling window when the sync changed them. */
+	settings: Settings_Serialize | null,
+};
+
+export type SettingsSyncResult = {
+	/**  The repository holds settings this machine never synced with: sync again with a mode. */
+	needsChoice: boolean,
+	/**  Settings both sides changed, where this machine's value replaced the repository's. */
+	overwritten: string[],
+	/**  This machine's global settings changed. */
+	settingsChanged: boolean,
+	/**  Frontend storage categories that changed here: category → all its entries now. */
+	storage: { [key in string]: { [key in string]: string } },
+	/**  Plugins other computers have and this one does not: id → name. */
+	pluginsElsewhere: { [key in string]: string },
+};
+
+/**  Settings › Settings Sync: the Git repository the IDE settings sync through, and what syncs. */
+export type SettingsSyncSettings = {
+	/**
+	 *  Clone URL (a secret GitHub Gist's works too, though anyone with its link can read it);
+	 *  empty = sync off.
+	 */
+	repository?: string,
+	/**  Sync on startup and after the settings change, besides Sync Now. */
+	auto?: boolean,
+	appearance?: boolean,
+	/**  Editor settings, color schemes, code style, inspections and spelling. */
+	editor?: boolean,
+	keymaps?: boolean,
+	/**  Every other setting that is not machine-specific. */
+	other?: boolean,
+	/**  Live, file and postfix templates. */
+	templates?: boolean,
+	macros?: boolean,
+	/**  Tool window layouts and view options. */
+	ui?: boolean,
+	/**  The list of installed plugins: missing ones are offered, never installed or removed. */
+	plugins?: boolean,
+};
+
 export type SettingsWindowInit = SettingsWindowInit_Serialize | SettingsWindowInit_Deserialize;
 
 export type SettingsWindowInit_Deserialize = {
@@ -13892,6 +13984,8 @@ export type Settings_Deserialize = {
 	fileColors?: FileColorSettings,
 	/**  Database › Query Execution, Languages & Frameworks › SQL Resolution Scopes. */
 	database?: DatabaseSettings,
+	/**  Settings › Settings Sync (global only, never synced itself). */
+	settingsSync?: SettingsSyncSettings,
 	/**  Plugin settings (`[contributes.settings]`): plugin id → its values by key. */
 	plugins?: { [key in string]: { [key in string]: unknown } },
 };
@@ -13971,6 +14065,8 @@ export type Settings_Serialize = {
 	fileColors: FileColorSettings,
 	/**  Database › Query Execution, Languages & Frameworks › SQL Resolution Scopes. */
 	database: DatabaseSettings,
+	/**  Settings › Settings Sync (global only, never synced itself). */
+	settingsSync: SettingsSyncSettings,
 	/**  Plugin settings (`[contributes.settings]`): plugin id → its values by key. */
 	plugins: { [key in string]: { [key in string]: unknown } },
 };
@@ -15590,6 +15686,14 @@ export type WorktreeInclude = {
 export type WorktreeSetup = {
 	script: string,
 	request: RequestId,
+};
+
+/**  An Xcode project without a BSP config, at the project root. */
+export type XcodeBspSetup = {
+	/**  The `.xcworkspace` (preferred) or `.xcodeproj` the config is generated for. */
+	container: string,
+	/**  The generator found on `PATH`; `None`: neither is installed. */
+	tool: string | null,
 };
 
 export type ZigSettings = {

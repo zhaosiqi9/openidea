@@ -475,7 +475,11 @@ async fn start_inner(
             );
         }
         let out = on_output.clone();
-        return host.remote.run(&settings, &project.root, &config, sink.clone(), Box::new(move |c| out(c))).await;
+        let debugpy = container::ide_debugpy(&host.data_dir);
+        return host
+            .remote
+            .run(&settings, &project.root, &config, debugpy.as_deref(), sink.clone(), Box::new(move |c| out(c)))
+            .await;
     }
     let mut config = config;
     let (root, settings, fallback) = settings_for(host, &project, &mut config)?;
@@ -541,6 +545,15 @@ async fn start_inner(
         config = host
             .blocking(move || {
                 ide_run::go::prepare_test_file(&root, &mut config)?;
+                Ok(config)
+            })
+            .await?;
+    }
+    if config.kind == "xcode-test" {
+        let bundles = project.cache_dir.join("xcresult");
+        config = host
+            .blocking(move || {
+                ide_run::xcode::prepare_test(&mut config, &bundles)?;
                 Ok(config)
             })
             .await?;
