@@ -267,6 +267,10 @@ impl crate::Host {
             if let Some(phpstan) = &project.phpstan {
                 phpstan.interrupt();
             }
+            if let Some(swiftlint) = &project.swiftlint {
+                let docs = project.documents.open_documents();
+                swiftlint.trust_changed(trusted, docs.into_iter().filter_map(|d| project.documents.snapshot(d).ok()));
+            }
             if let Some(watch) = &project.tsc_watch {
                 watch.apply(&self.runtime);
             }
@@ -310,6 +314,7 @@ impl crate::Host {
                     .map(|(window, _)| window.clone())
                     .collect();
                 for window in windows {
+                    self.mcp_requests.withdraw(&window);
                     let requests = self.project_requests.write().remove(&window).unwrap_or_default();
                     for request in requests {
                         self.cancel_request(request);
