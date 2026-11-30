@@ -402,6 +402,8 @@ export const vscodeMacos: Record<string, string[]> = {
   "vcs.addToVcs": [],
   "vcs.showDiff": [],
   "vcs.log.changes.showDiff": [],
+  "vcs.log.changes.createPatch": [],
+  "vcs.log.changes.copyPatch": [],
   "vcs.showDiffInNewWindow": [],
   "vcs.nextChange": ["Alt+F5"],
   "vcs.prevChange": ["Alt+Shift+F5"],
@@ -513,6 +515,7 @@ export const vscodeMacos: Record<string, string[]> = {
   "db.showDiagram": [],
   "db.showDiagramPopup": [],
   "db.selectOpened": [],
+  "project.selectOpenedFile": [],
   "db.expandAll": [],
   "db.collapseAll": [],
   // Find in Files popup (findPopupOpen): after the editor's keys, so these win while it is open.
