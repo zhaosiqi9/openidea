@@ -87,6 +87,21 @@ impl TrustStore {
         self.state.lock().clone()
     }
 
+    /// Re-reads persisted `project-trust.json` from disk so trust revocations made by another
+    /// OpenIDEA process (e.g. desktop revoking trust while `--scheduler` or `--daemon` runs)
+    /// take effect immediately before scheduled execution.
+    pub fn reload(&self) -> IdeResult<()> {
+        let loaded = match std::fs::read(&self.file) {
+            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| IdeError::invalid(e.to_string())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(TrustDecisions::default()),
+            Err(e) => Err(e.into()),
+        };
+        let mut state = self.state.lock();
+        let res = loaded.as_ref().map(|_| ()).map_err(Clone::clone);
+        *state = loaded;
+        res
+    }
+
     pub fn trusted(&self, path: &Path) -> IdeResult<bool> {
         let root = dunce::canonicalize(path)?;
         let decisions = self.decisions()?;
@@ -234,6 +249,38 @@ impl McpServerApprovals {
             server.enabled &= self.approved(root, name, server);
         }
         workspace
+    }
+}
+
+/// Agent plugin capability approvals ([`ide_agent::plugins::capability_approval_key`]) the user
+/// granted on this machine. Kept out of settings: enablement lives in each harness's own
+/// configuration, and approving what a plugin runs is a per-machine decision.
+pub struct PluginCapabilityApprovals {
+    file: PathBuf,
+    approved: Mutex<std::collections::BTreeSet<String>>,
+}
+
+impl PluginCapabilityApprovals {
+    pub fn load(data: &Path) -> Self {
+        let file = data.join("agent-plugin-approvals.json");
+        let approved = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        Self { file, approved: Mutex::new(approved) }
+    }
+
+    pub fn snapshot(&self) -> std::collections::BTreeSet<String> {
+        self.approved.lock().clone()
+    }
+
+    pub fn approve(&self, key: String) -> IdeResult<()> {
+        let mut approved = self.approved.lock();
+        if approved.contains(&key) {
+            return Ok(());
+        }
+        let mut next = approved.clone();
+        next.insert(key);
+        persist(&self.file, &next)?;
+        *approved = next;
+        Ok(())
     }
 }
 
