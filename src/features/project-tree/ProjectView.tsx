@@ -71,7 +71,7 @@ import { projectScopeForPath } from "@/ui/folderPresentation";
 import { isConfiguredLibraryDirectory, prepareLibraryTargets } from "./addLibrary";
 import { contextMenuItems, menuGroupContext, newMenuItems } from "./contextMenu";
 import { openNewPopup } from "./newPopupModel";
-import { presentationIcon, useJvmPresentation } from "@/ui/filePresentation";
+import { presentationBadge, presentationIcon, useJvmPresentation } from "@/ui/filePresentation";
 import {
   isModuleFolder,
   moduleFolderIcon,
@@ -377,6 +377,8 @@ const Row = memo(function Row({
       : false,
   );
   const typeBadge = !deco.icon && projectType ? projectTypeFolderBadge(projectType) : undefined;
+  const fileRow = !node.dir && !node.placeholder && !node.icon;
+  const codeBadge = !deco.icon && fileRow ? presentationBadge(node.path, file, roots, root) : null;
   const icon =
     deco.icon ??
     (projectType && !typeBadge
@@ -408,6 +410,7 @@ const Row = memo(function Row({
       data-project-key={node.key}
       data-project-icon={icon}
       data-project-type-badge={typeBadge}
+      data-project-code-badge={codeBadge ?? undefined}
       data-dir={node.dir || undefined}
       data-unavailable={unavailable || undefined}
       title={deco.tooltip ?? hint ?? undefined}
@@ -416,11 +419,7 @@ const Row = memo(function Row({
       onPointerDown={(e) => onPointerDown(node, e)}
     >
       <span className={styles.iconStack}>
-        <Icon
-          name={icon}
-          size={16}
-          className={clsx(styles.icon, node.dir && styles.folderIcon, dimIcon && styles.faded)}
-        />
+        <Icon name={icon} size={16} className={clsx(styles.icon, dimIcon && styles.faded)} />
         {typeBadge && projectType && (
           <Icon
             name={typeBadge}
@@ -428,6 +427,15 @@ const Row = memo(function Row({
             className={clsx(styles.typeBadge, dimIcon && styles.faded)}
             style={{ width: 8, height: 8 }}
             label={PROJECT_TYPES[projectType].name}
+          />
+        )}
+        {/* The theme's file icon stands in for the code element icon: keep the kind visible. */}
+        {codeBadge && (
+          <Icon
+            name={codeBadge}
+            size={8}
+            className={clsx(styles.typeBadge, dimIcon && styles.faded)}
+            style={{ width: 8, height: 8 }}
           />
         )}
         {/* IDEA's symlink arrow, on file and folder links (the entry kind comes with the listing). */}
@@ -743,6 +751,7 @@ export function ProjectView() {
       const labels = new Map(children.map((child) => [child, decoratedLabel(child)]));
       return [...children].sort((a, b) => {
         if (!!a.placeholder !== !!b.placeholder) return a.placeholder ? -1 : 1;
+        if (!!a.group !== !!b.group) return a.group ? -1 : 1;
         if (options.foldersFirst && a.dir !== b.dir) return a.dir ? -1 : 1;
         return compareNames(labels.get(a)!, labels.get(b)!);
       });
@@ -792,7 +801,7 @@ export function ProjectView() {
     }
     const nodes = [...sel].map((k) => m.byKey.get(k)).filter((n): n is ProjectNode => !!n && !n.placeholder);
     const target = nodes.length ? nodes : [node];
-    const menuPath = target.length === 1 ? target[0]!.menuPath : undefined;
+    const menuPath = target.length === 1 && target[0]!.group ? target[0]!.menuPath : undefined;
     if (menuPath) {
       // A solution group: only the contributed items of its `.sln` (Build, Add Existing Project…).
       const items = menuGroupItems("projectView", { paths: [menuPath], dirs: [false] });
