@@ -1318,6 +1318,11 @@ export const commands = {
 	 *  instead of its `.d.ts`. Cancel with `cancel_request(request)`.
 	 */
 	lspSourceDefinition: (request: RequestId, doc: DocId, pos: Pos) => typedError<Location[], IdeError>(__TAURI_INVOKE("lsp_source_definition", { request, doc, pos })),
+	/**
+	 *  The document's Spring bean markers (injection points and bean declarations with their
+	 *  targets); `None` when no server attached to it provides them. Cancel with `cancel_request(request)`.
+	 */
+	lspSpringBeanMarkers: (request: RequestId, doc: DocId) => typedError<SpringBeanMarker[] | null, IdeError>(__TAURI_INVOKE("lsp_spring_bean_markers", { request, doc })),
 	/**  Stops a language server; it starts again when a file it serves is opened. */
 	lspStop: (server: ServerId) => typedError<null, IdeError>(__TAURI_INVOKE("lsp_stop", { server })),
 	/**
@@ -2736,7 +2741,7 @@ export const commands = {
 	branch: string | null,
 	commit: string,
 } | null, IdeError>(__TAURI_INVOKE("vcs_rebase_with_editor", { repo, operation, request, onOutput, onEdit, expectedRebase })),
-	vcsRemote: (repo: string | null, request: RequestId, op: RemoteOp, onOutput: Channel<string>, shelfBatch: string | null) => typedError<PushReport | FetchReport | null, IdeError>(__TAURI_INVOKE("vcs_remote", { repo, request, op, onOutput, shelfBatch })),
+	vcsRemote: (repo: string | null, request: RequestId, op: RemoteOp, onOutput: Channel<string>, shelfBatch: string | null) => typedError<PushReport | FetchReport | UpdateReport | null, IdeError>(__TAURI_INVOKE("vcs_remote", { repo, request, op, onOutput, shelfBatch })),
 	vcsRemotes: (repo: string | null) => typedError<Remote[], IdeError>(__TAURI_INVOKE("vcs_remotes", { repo })),
 	vcsRemoveWorktree: (repo: string | null, path: string, force: boolean) => typedError<null, IdeError>(__TAURI_INVOKE("vcs_remove_worktree", { repo, path, force })),
 	vcsRenameBranch: (repo: string | null, from: string, to: string, unsetUpstream: boolean) => typedError<null, IdeError>(__TAURI_INVOKE("vcs_rename_branch", { repo, from, to, unsetUpstream })),
@@ -12654,7 +12659,9 @@ export type LspRefreshKind = "inlayHints" | "semanticTokens" | "codeLens" |
 /**  An import or classpath update may have changed inheritance search results. */
 "inheritance" | 
 /**  The Dart server published a document's Flutter outline. */
-"flutterOutline";
+"flutterOutline" | 
+/**  Spring bean markers of open documents may have changed. */
+"springBeanMarkers";
 
 export type MainToolbarSettings = {
 	left?: string[],
@@ -15568,7 +15575,12 @@ export type RemoteLaunch = {
 
 export type RemoteOp = { op: "fetch"; 
 /**  The incoming-commit poll keeps Git's tag handling and uses saved credentials only. */
-background?: boolean; report?: boolean; skipRemotes?: string[] } | { op: "fetchRemote"; remote: string; report?: boolean } | { op: "fetchPushTarget"; selection: PushSelection } | { op: "unshallow" } | { op: "pull"; rebase: boolean; expectedBranch?: string | null } | { op: "updateProjectBranch"; rebase: boolean } | { op: "updateSubmodule"; parent: string } | 
+background?: boolean; report?: boolean; skipRemotes?: string[] } | { op: "fetchRemote"; remote: string; report?: boolean } | { op: "fetchPushTarget"; selection: PushSelection } | { op: "unshallow" } | { op: "pull"; rebase: boolean; expectedBranch?: string | null } | { op: "updateProjectBranch"; rebase: boolean } | 
+/**
+ *  Subversion › Update File / Update Directory: `svn update` of these paths of the
+ *  working copy only.
+ */
+{ op: "updateFiles"; paths: string[] } | { op: "updateSubmodule"; parent: string } | 
 /**  Git › Pull LFS Objects. */
 { op: "pullLfs" } | 
 /**  Git › Submodules › Initialize Submodules. */
@@ -15602,7 +15614,7 @@ set_upstream?: boolean; no_verify?: boolean } |
 /**  Explicit rebase or merge. Null uses Git's configured pull behavior. */
 rebase: boolean | null; options: MergeOptions };
 
-export type RemoteOpReport = PushReport | FetchReport;
+export type RemoteOpReport = PushReport | FetchReport | UpdateReport;
 
 export type RemoteProgress = {
 	stage: RemoteStage,
@@ -17027,6 +17039,30 @@ export type SpellingSettings = {
 	defaultDictionary?: string | null,
 };
 
+export type SpringBeanDirection = "toBean" | "toInjectionPoint";
+
+/**
+ *  A Spring bean navigation marker on a name in a Java document: an injection point
+ *  (`ToBean`) or a bean declaration (`ToInjectionPoint`), whichever server found it.
+ */
+export type SpringBeanMarker = {
+	/**  The name the marker is on. */
+	range: Range,
+	name: string,
+	direction: SpringBeanDirection,
+	/**  Never empty. */
+	targets: SpringBeanTarget[],
+};
+
+/**  `Candidate`: one of several beans the injection point could receive. */
+export type SpringBeanResolution = "resolved" | "candidate";
+
+export type SpringBeanTarget = {
+	location: Location,
+	label: string,
+	resolution: SpringBeanResolution,
+};
+
 /**  One row of SQL Resolution Scopes. */
 export type SqlResolutionScope = {
 	/**  Project-relative file or folder, `/`-separated; empty for the whole project. */
@@ -18271,6 +18307,12 @@ export type UpdateProgress =
 { type: "downloading"; downloaded: number | null; total: number | null } | 
 /**  Download done; the new version is being written over this one. */
 { type: "installing" };
+
+/**  What an update of a non-Git working copy (`svn update`) changed. */
+export type UpdateReport = {
+	/**  Files and folders added, deleted, changed or merged. */
+	updatedFiles: number,
+};
 
 export type UpdateSource = "github" | "cnb";
 
