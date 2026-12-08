@@ -1263,6 +1263,8 @@
   "Recent Configurations": "Recent Configurations",
   "Use Reload CMake Project, then choose the executable target. CMake builds files as part of their targets.": "Use Reload CMake Project, then choose the executable target. CMake builds files as part of their targets.",
   "CMake Build": "CMake Build",
+  "CMake Install": "CMake Install",
+  "Installs the CMake project (cmake --install) after building it": "Installs the CMake project (cmake --install) after building it",
   "CTest": "CTest",
   "Build {0}": "Build {0}",
   "Not a CMake configure or build configuration": "Not a CMake configure or build configuration",
@@ -5648,8 +5650,8 @@
   "External Servers": "External Servers",
   "IDE Server": "IDE Server",
   "Exposed IDE Tools": "Exposed IDE Tools",
+  "Code Insight": "Code Insight",
   "Refresh Tools": "Refresh Tools",
-  "Inspect Tools": "Inspect Tools",
   "Search MCP servers...": "Search MCP servers...",
   "All sources": "All sources",
   "Detected from agents": "Detected from agents",
@@ -6160,5 +6162,6 @@
   "Show Color Picker": "Show Color Picker",
   "Also move the agents' own session histories to the Trash": "Also move the agents' own session histories to the Trash",
   "Also move the agent's own session history to the Trash": "Also move the agent's own session history to the Trash",
-  "Host port {port} is also published by {names}.": "Host port {port} is also published by {names}."
+  "Host port {port} is also published by {names}.": "Host port {port} is also published by {names}.",
+  "Delete Columns": "Delete Columns"
 }
