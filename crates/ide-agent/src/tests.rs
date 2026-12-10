@@ -87,6 +87,8 @@ struct FakeAgent {
     aside: Arc<Mutex<Vec<(String, Value)>>>,
     /// How far a test let a scenario that waits for it go on.
     go: AtomicU32,
+    /// Answers `session/list` with these (and advertises it) when not empty.
+    listed: Vec<Value>,
 }
 
 impl FakeAgent {
@@ -335,10 +337,16 @@ impl Handler for FakeAgent {
                     return Ok(json!({"protocolVersion": 1, "agentCapabilities": {"loadSession": true},
                         "_meta": {"steering": {"supported": true}}}));
                 }
-                Ok(
-                    json!({"protocolVersion": 1, "authMethods": self.auth_methods, "agentCapabilities": {"loadSession": !self.no_load, "mcpCapabilities": { "http": self.mcp_http },
-                    "sessionCapabilities": {"fork": {}}, "_meta": {"openidea": {"rollback": true, "steer": true, "backgroundTasks": true}}}}),
-                )
+                let mut reply = json!({"protocolVersion": 1, "authMethods": self.auth_methods, "agentCapabilities": {"loadSession": !self.no_load, "mcpCapabilities": { "http": self.mcp_http },
+                    "sessionCapabilities": {"fork": {}}, "_meta": {"openidea": {"rollback": true, "steer": true, "backgroundTasks": true}}}});
+                if !self.listed.is_empty() {
+                    reply["agentCapabilities"]["sessionCapabilities"]["list"] = json!({});
+                }
+                Ok(reply)
+            }
+            "session/list" if !self.listed.is_empty() => {
+                self.calls.lock().push(format!("session/list {}", params["cwd"].as_str().unwrap_or_default()));
+                Ok(json!({ "sessions": self.listed }))
             }
             "session/new" => {
                 if self.hold_session_new.load(Ordering::Acquire) {
@@ -8861,7 +8869,7 @@ async fn create_batch_isolates_worktrees_copies_worktreeinclude_and_triggers_aut
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn create_batch_rejects_local_for_multiple_attempts_and_survives_deleting_first_attempt() {
+async fn create_batch_runs_local_attempts_in_the_checkout_and_survives_deleting_first_attempt() {
     let repo = Checkout::new(Eol::Lf);
     repo.write("app.ts", "export const v = 1;\n");
     repo.commit("init");
@@ -8869,7 +8877,8 @@ async fn create_batch_rejects_local_for_multiple_attempts_and_survives_deleting_
     let agent = Arc::new(FakeAgent::default());
     let mgr = manager(&repo.dir, agent.clone());
 
-    let err = mgr
+    // Local attempts share the checkout.
+    let local = mgr
         .create_batch(NewAgentBatch {
             prompt: text("compare in local"),
             isolation: Isolation::Local,
@@ -8877,23 +8886,22 @@ async fn create_batch_rejects_local_for_multiple_attempts_and_survives_deleting_
                 NewAgentBatchTarget { provider: "claude".into(), ..Default::default() },
                 NewAgentBatchTarget { provider: "codex".into(), ..Default::default() },
             ],
-            ..Default::default()
-        })
-        .await
-        .expect_err("multiple attempts must reject Local isolation");
-    assert!(err.to_string().contains("worktree isolation"), "unexpected error: {err}");
-    // A Judge only ever runs in a worktree of its own, so one attempt with a Judge needs one too.
-    let err = mgr
-        .create_batch(NewAgentBatch {
-            prompt: text("judge in local"),
-            isolation: Isolation::Local,
-            targets: vec![NewAgentBatchTarget { provider: "claude".into(), ..Default::default() }],
             judge: Some(NewAgentBatchTarget { provider: "codex".into(), ..Default::default() }),
+            idle: true,
             ..Default::default()
         })
         .await
-        .expect_err("a judge must reject Local isolation");
-    assert!(err.to_string().contains("worktree isolation"), "unexpected error: {err}");
+        .expect("multiple attempts run in the local checkout");
+    assert!(local.failures.is_empty(), "{:?}", local.failures);
+    assert_eq!(local.tasks.len(), 2);
+    for task in &local.tasks {
+        assert_eq!(task.isolation, Isolation::Local);
+        assert_eq!(dunce::canonicalize(&task.cwd.0).unwrap(), dunce::canonicalize(&repo.dir).unwrap());
+        assert!(task.branch.is_none());
+    }
+    for task in &local.tasks {
+        mgr.delete(&task.id, false, false).await.unwrap();
+    }
 
     // Start 2 attempts where attempt 0 blocks on permission ("decide") and attempt 1 finishes ("again").
     // Deleting attempt 0 must still trigger the configured Judge on the surviving attempt!
@@ -9046,6 +9054,89 @@ async fn swap_and_unaccept_changes_switch_cleanly_between_worktree_attempts_and_
     assert!(!repo.dir.join("only_b.txt").exists());
     assert_eq!(std::fs::read_to_string(repo.dir.join("shared.txt")).unwrap(), "from B + user tweak\n");
     mgr.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn rename_batch_updates_attempts_and_judge_persists_and_restores_automatic_title() {
+    let repo = Checkout::new(Eol::Lf);
+    repo.write("app.ts", "export const v = 1;\n");
+    repo.commit("init");
+
+    let agent = Arc::new(FakeAgent::default());
+    let mgr = manager(&repo.dir, agent.clone());
+    let created = mgr
+        .create_batch(NewAgentBatch {
+            prompt: text("Original comparison prompt"),
+            isolation: Isolation::Local,
+            targets: vec![
+                NewAgentBatchTarget { provider: "claude".into(), ..Default::default() },
+                NewAgentBatchTarget { provider: "codex".into(), ..Default::default() },
+            ],
+            idle: true,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let (a, b) = (&created.tasks[0], &created.tasks[1]);
+
+    // Unknown batch id returns NotFound.
+    let err = mgr.rename_batch("missing-batch", "Renamed").unwrap_err();
+    assert_eq!(err.kind, ide_core::error::ErrorKind::NotFound);
+
+    // Spawn a judge before renaming so we verify both attempts and existing judges update together.
+    let judge = mgr
+        .judge_batch(&created.batch_id, Some(NewAgentBatchTarget { provider: "claude".into(), ..Default::default() }))
+        .await
+        .unwrap();
+    wait_for(&mgr, &judge.id, AgentStatus::Ready).await;
+    assert_eq!(mgr.task_snapshot(&judge.id).unwrap().title, "Judge: Original comparison prompt");
+
+    // Rename trims whitespace and updates every attempt and judge.
+    mgr.rename_batch(&created.batch_id, "  Rate limiter comparison  ").unwrap();
+    assert_eq!(mgr.task_snapshot(&a.id).unwrap().title, "Rate limiter comparison");
+    assert_eq!(mgr.task_snapshot(&b.id).unwrap().title, "Rate limiter comparison");
+    assert_eq!(mgr.task_snapshot(&judge.id).unwrap().title, "Judge: Rate limiter comparison");
+
+    // A second rename preserves the original auto_title so clearing still restores the first title.
+    mgr.rename_batch(&created.batch_id, "Observability plan").unwrap();
+    assert_eq!(mgr.task_snapshot(&a.id).unwrap().title, "Observability plan");
+    assert_eq!(mgr.task_snapshot(&b.id).unwrap().title, "Observability plan");
+    assert_eq!(mgr.task_snapshot(&judge.id).unwrap().title, "Judge: Observability plan");
+
+    // Provider session_info_update must not overwrite the renamed batch title.
+    mgr.task(&a.id)
+        .unwrap()
+        .on_update(None, &json!({"sessionUpdate": "session_info_update", "title": "Provider noise"}));
+    assert_eq!(mgr.task_snapshot(&a.id).unwrap().title, "Observability plan");
+
+    // Survives restart and applies to a new judge run afterwards.
+    mgr.shutdown();
+    let restored = manager(&repo.dir, agent.clone());
+    assert_eq!(restored.task_snapshot(&a.id).unwrap().title, "Observability plan");
+    assert_eq!(restored.task_snapshot(&b.id).unwrap().title, "Observability plan");
+    assert_eq!(restored.task_snapshot(&judge.id).unwrap().title, "Judge: Observability plan");
+
+    let judge2 = restored
+        .judge_batch(&created.batch_id, Some(NewAgentBatchTarget { provider: "codex".into(), ..Default::default() }))
+        .await
+        .unwrap();
+    wait_for(&restored, &judge2.id, AgentStatus::Ready).await;
+    assert_eq!(restored.task_snapshot(&judge2.id).unwrap().title, "Judge: Observability plan");
+
+    // Clearing the custom name restores the original automatic title across attempts and judges
+    // without allowing provider updates to drift individual attempts apart.
+    restored.rename_batch(&created.batch_id, "   ").unwrap();
+    assert_eq!(restored.task_snapshot(&a.id).unwrap().title, "Original comparison prompt");
+    assert_eq!(restored.task_snapshot(&b.id).unwrap().title, "Original comparison prompt");
+    assert_eq!(restored.task_snapshot(&judge.id).unwrap().title, "Judge: Original comparison prompt");
+    assert_eq!(restored.task_snapshot(&judge2.id).unwrap().title, "Judge: Original comparison prompt");
+
+    restored
+        .task(&a.id)
+        .unwrap()
+        .on_update(None, &json!({"sessionUpdate": "session_info_update", "title": "Drift title"}));
+    assert_eq!(restored.task_snapshot(&a.id).unwrap().title, "Original comparison prompt");
+    restored.shutdown();
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -9654,4 +9745,41 @@ async fn moving_a_working_member_ends_its_turn_before_its_commits_come_here() {
     let posts = mgr.swarm(&swarm).unwrap().posts;
     assert!(posts.iter().any(|p| p.text.starts_with("@api You now run on this computer")));
     assert_eq!(silent(&mgr), 1, "{posts:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sessions_an_acp_agent_lists_are_imported_and_loaded() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().to_string_lossy().into_owned();
+    let agent = Arc::new(FakeAgent {
+        listed: vec![
+            json!({"sessionId": "p1", "cwd": root, "title": "Fix the lexer", "updatedAt": "2026-12-09T09:41:58.977Z"}),
+            json!({"sessionId": "p2", "cwd": tmp.path().join("sub").to_string_lossy()}),
+            json!({"sessionId": "p3", "cwd": "/elsewhere"}),
+        ],
+        ..Default::default()
+    });
+    let missing = tmp.path().join("missing-gemini");
+    provider::set_builtin_command(&tmp.path().join("agents"), None, "gemini", Some(&missing.to_string_lossy()))
+        .unwrap();
+    let mgr = manager(tmp.path(), agent.clone());
+    mgr.providers();
+    // Not installed: the agent is asked once this project has probed it.
+    assert!(mgr.listed_sessions().await.iter().all(|s| s.provider != "gemini"));
+    mgr.probe("gemini", false).await.unwrap();
+    let listed: Vec<_> = mgr.listed_sessions().await.into_iter().filter(|s| s.provider == "gemini").collect();
+    let shown: Vec<_> = listed.iter().map(|s| (s.session_id.as_str(), s.title.as_str(), s.forkable)).collect();
+    assert_eq!(shown, [("p1", "Fix the lexer", false), ("p2", "p2", false)]);
+    assert_eq!(listed[0].updated_ms, 1_796_809_318_977.0);
+    assert!(agent.calls.lock().contains(&format!("session/list {root}")));
+
+    let task = mgr.import_session("gemini", "p1").unwrap();
+    assert_eq!(task.title, "Fix the lexer");
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while !agent.calls.lock().iter().any(|c| c == "session/load") && std::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(agent.calls.lock().iter().any(|c| c == "session/load"), "importing loads the session");
+    assert!(mgr.listed_sessions().await.iter().all(|s| s.session_id != "p1"), "an imported session is not listed");
+    assert!(mgr.import_session("gemini", "p3").is_err());
 }

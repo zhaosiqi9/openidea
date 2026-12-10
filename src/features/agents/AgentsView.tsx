@@ -176,11 +176,15 @@ function sectionChildren(sectionKey: string, list: readonly ListedTask[]): Node[
         return ra - rb;
       });
       const attemptFirst = sorted.find((m) => m.batch?.role !== "judge") ?? sorted[0]!;
+      const comparisonTitle =
+        attemptFirst.batch?.role === "judge"
+          ? taskDisplayTitle(attemptFirst).replace(/^Judge:\s*/, "")
+          : taskDisplayTitle(attemptFirst);
       out.push({
         kind: "comparison",
         key: comparisonRowKey(sectionKey, batchId),
         batchId,
-        title: taskDisplayTitle(attemptFirst),
+        title: comparisonTitle,
         members: sorted,
       });
     } else {
@@ -1140,21 +1144,23 @@ function AgentsDesktopView() {
                           >
                             <T>Import</T>
                           </button>
-                          <button
-                            type="button"
-                            className={styles.link}
-                            disabled={importing.has(key)}
-                            title={tx("Fork into a new task")}
-                            onClick={() =>
-                              void forkExternalSession(
-                                s.provider,
-                                s.sessionId,
-                                s.cwd ?? useProject.getState().project?.root ?? "",
-                              ).catch(() => {})
-                            }
-                          >
-                            <T>Fork</T>
-                          </button>
+                          {s.forkable && (
+                            <button
+                              type="button"
+                              className={styles.link}
+                              disabled={importing.has(key)}
+                              title={tx("Fork into a new task")}
+                              onClick={() =>
+                                void forkExternalSession(
+                                  s.provider,
+                                  s.sessionId,
+                                  s.cwd ?? useProject.getState().project?.root ?? "",
+                                ).catch(() => {})
+                              }
+                            >
+                              <T>Fork</T>
+                            </button>
+                          )}
                         </div>
                       );
                     })}
