@@ -1,4 +1,6 @@
 {
+  "Cannot find this position in the current file": "Cannot find this position in the current file",
+  "The file could not be opened for navigation": "The file could not be opened for navigation",
   "This view is read-only": "This view is read-only",
   "Mark File as": "Mark File as",
   "Inherit ports and run options from target": "Inherit ports and run options from target",
@@ -3239,6 +3241,7 @@
   "Violet": "Violet",
   "Gray": "Gray",
   "Project Files": "Project Files",
+  "No usages match the filters": "No usages match the filters",
   "Production": "Production",
   "Tests": "Tests",
   "Non-Project Files": "Non-Project Files",
@@ -6508,5 +6511,7 @@
   "Direct to {0}": "Direct to {0}",
   "Via relay to {0}": "Via relay to {0}",
   "RTT {0} ms": "RTT {0} ms",
-  "Projects and Connections…": "Projects and Connections…"
+  "Projects and Connections…": "Projects and Connections…",
+  "Credentials the IDE answers git's HTTPS prompts and SSH key passphrase prompts with. Saved after a successful fetch / pull / push when \"Remember for this host\" or \"Save passphrase\" was checked.": "Credentials the IDE answers git's HTTPS prompts and SSH key passphrase prompts with. Saved after a successful fetch / pull / push when \"Remember for this host\" or \"Save passphrase\" was checked.",
+  "Credentials the IDE answers git's HTTPS prompts and SSH key passphrase prompts with, stored in the app's own secret file (not git's credential.helper). A rejected credential is forgotten automatically.": "Credentials the IDE answers git's HTTPS prompts and SSH key passphrase prompts with, stored in the app's own secret file (not git's credential.helper). A rejected credential is forgotten automatically."
 }
