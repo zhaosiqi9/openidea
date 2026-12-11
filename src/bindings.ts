@@ -1143,12 +1143,12 @@ export const commands = {
 	 *  Sends request `index` of `text` (the editor buffer of `path`) and records
 	 *  the exchange in the response history. Cancel with `cancel_request(request)`.
 	 */
-	httpExecute: (request: RequestId, path: string | null, text: string, index: number, env: string | null) => typedError<HttpExchange, IdeError>(__TAURI_INVOKE("http_execute", { request, path, text, index, env })),
+	httpExecute: (request: RequestId, path: string | null, text: string, index: number, env: string | null) => typedError<HttpExchange_Serialize, IdeError>(__TAURI_INVOKE("http_execute", { request, path, text, index, env })),
 	/**  A pasted `curl …` command as `.http` request text; `None` when it isn't one. */
 	httpFromCurl: (command: string) => __TAURI_INVOKE<string | null>("http_from_curl", { command }),
 	httpHistory: () => typedError<HttpHistoryEntry[], IdeError>(__TAURI_INVOKE("http_history")),
 	httpHistoryClear: () => typedError<null, IdeError>(__TAURI_INVOKE("http_history_clear")),
-	httpHistoryGet: (id: string) => typedError<HttpExchange, IdeError>(__TAURI_INVOKE("http_history_get", { id })),
+	httpHistoryGet: (id: string) => typedError<HttpExchange_Serialize, IdeError>(__TAURI_INVOKE("http_history_get", { id })),
 	/**  The requests of an `.http` file (gutter run icons, Run All). */
 	httpRequests: (text: string) => __TAURI_INVOKE<HttpRequestBlock[]>("http_requests", { text }),
 	/**
@@ -1311,7 +1311,7 @@ export const commands = {
 	end: Pos,
 } | null, options: FormatOptions) => typedError<TextEdit[], IdeError>(__TAURI_INVOKE("lsp_format", { doc, range, options })),
 	lspFormatText: (path: string, text: string, options: FormatOptions) => typedError<TextEdit[], IdeError>(__TAURI_INVOKE("lsp_format_text", { path, text, options })),
-	lspGoto: (doc: DocId, pos: Pos, kind: GotoKind) => typedError<Location[], IdeError>(__TAURI_INVOKE("lsp_goto", { doc, pos, kind })),
+	lspGoto: (doc: DocId, pos: Pos, kind: GotoKind, exact: boolean | null) => typedError<Location[], IdeError>(__TAURI_INVOKE("lsp_goto", { doc, pos, kind, exact })),
 	/**
 	 *  Go to Implementation of the symbol at `pos`. Implementations found before a
 	 *  slower search for the rest arrive on `on_partial`; the result has them all.
@@ -1437,6 +1437,8 @@ export const commands = {
 	lspRestart: (server: ServerId) => typedError<null, IdeError>(__TAURI_INVOKE("lsp_restart", { server })),
 	/**  Restarts the language servers named `name` in every open project (after a tool update). */
 	lspRestartNamed: (name: string) => typedError<null, IdeError>(__TAURI_INVOKE("lsp_restart_named", { name })),
+	/**  Puts the working copy back on `path`'s servers when a revision pane goes away, so the pane's session never outlives it (a file nobody else has open closes with the pane and needs no restore). */
+	lspRestoreRevision: (path: string) => typedError<boolean, IdeError>(__TAURI_INVOKE("lsp_restore_revision", { path })),
 	lspSemanticTokens: (doc: DocId) => typedError<{
 	/**  Flattened `[line, col, len, typeIdx, modifierBits]` quintuples (absolute). */
 	data: number[],
@@ -2104,6 +2106,8 @@ export const commands = {
 	/**  The interpreter checked, which installs go to. */
 	python: IpcPath,
 	unsatisfied: UnsatisfiedRequirement[],
+	/**  Lines every install from this manifest starts with (its indexes, constraints, hash mode). */
+	options: string[],
 } | null, IdeError>(__TAURI_INVOKE("python_requirements", { doc, request })),
 	/**  Flask and FastAPI sources for the request-path index of Search Everywhere. */
 	pythonRouteSources: () => typedError<RouteSource[], IdeError>(__TAURI_INVOKE("python_route_sources")),
@@ -2535,6 +2539,8 @@ export const commands = {
 	sdkPythonEffective: (near: string | null) => typedError<string | null, IdeError>(__TAURI_INVOKE("sdk_python_effective", { near })),
 	/**  The environments the window's project defines for Hatch, `default` first (hatch must be on PATH). */
 	sdkPythonHatchEnvs: (request: RequestId) => typedError<string[], IdeError>(__TAURI_INVOKE("sdk_python_hatch_envs", { request })),
+	/**  Installs the lines of a requirements file (options and requirements); output streams through `on_output`. */
+	sdkPythonInstallRequirements: (python: string, lines: string[], request: RequestId, onOutput: Channel<string>) => typedError<null, IdeError>(__TAURI_INVOKE("sdk_python_install_requirements", { python, lines, request, onOutput })),
 	/**  An existing Python executable or virtualenv folder as an SDK; `None` if Python cannot run. */
 	sdkPythonInterpreter: (path: string) => typedError<{
 	/**
@@ -5923,6 +5929,8 @@ export type AppearanceSettings_Deserialize = {
 	/**  Linux: WebKit animates each mouse wheel step */
 	smoothScrolling?: boolean,
 	fullPathInTitle?: boolean,
+	/**  Project tabs of a window group take the width of their names instead of sharing the row. */
+	projectTabsFitNames?: boolean,
 	projectColorsInToolbar?: boolean,
 	/**  Strength of the project colour tint in the window header, in percent (10–70). */
 	projectColorStrength?: number,
@@ -6008,6 +6016,8 @@ export type AppearanceSettings_Serialize = {
 	/**  Linux: WebKit animates each mouse wheel step */
 	smoothScrolling: boolean,
 	fullPathInTitle: boolean,
+	/**  Project tabs of a window group take the width of their names instead of sharing the row. */
+	projectTabsFitNames: boolean,
 	projectColorsInToolbar: boolean,
 	/**  Strength of the project colour tint in the window header, in percent (10–70). */
 	projectColorStrength: number,
@@ -11835,10 +11845,30 @@ export type HoverAction = {
 };
 
 /**  One request with its outcome. */
-export type HttpExchange = {
+export type HttpExchange = HttpExchange_Serialize | HttpExchange_Deserialize;
+
+/**  One request with its outcome. */
+export type HttpExchange_Deserialize = {
 	entry: HttpHistoryEntry,
 	request: PreparedRequest,
 	response: HttpResponse | null,
+	/**
+	 *  Response-handler script outcome; absent when the request had no handlers
+	 *  or when reading history written before scripts existed.
+	 */
+	script?: HttpScriptResult | null,
+};
+
+/**  One request with its outcome. */
+export type HttpExchange_Serialize = {
+	entry: HttpHistoryEntry,
+	request: PreparedRequest,
+	response: HttpResponse | null,
+	/**
+	 *  Response-handler script outcome; absent when the request had no handlers
+	 *  or when reading history written before scripts existed.
+	 */
+	script?: HttpScriptResult | null,
 };
 
 export type HttpHistoryEntry = {
@@ -11891,6 +11921,20 @@ export type HttpResponse = {
 	ttfbMs: number | null,
 	/**  Request start → body fully read. */
 	totalMs: number | null,
+};
+
+/**  Logs, tests and errors from the handlers of one request. */
+export type HttpScriptResult = {
+	tests: HttpScriptTest[],
+	logs: string[],
+	error: string | null,
+};
+
+/**  Outcome of one `client.test(name, fn)`. */
+export type HttpScriptTest = {
+	name: string,
+	passed: boolean,
+	message: string | null,
 };
 
 export type HunkKind = "added" | "modified" | "deleted";
@@ -16720,6 +16764,8 @@ export type PythonRequirements = {
 	/**  The interpreter checked, which installs go to. */
 	python: IpcPath,
 	unsatisfied: UnsatisfiedRequirement[],
+	/**  Lines every install from this manifest starts with (its indexes, constraints, hash mode). */
+	options: string[],
 };
 
 export type PythonSettings = {
@@ -20264,6 +20310,8 @@ export type UnsatisfiedRequirement = {
 	dependency: ManifestDependency,
 	/**  The installed version that misses the specifier; `None` when not installed. */
 	installed: string | null,
+	/**  The requirements-file line that installs it; `None` when the IDE can't install it faithfully. */
+	install: string | null,
 };
 
 export type UpdateCheck = {
