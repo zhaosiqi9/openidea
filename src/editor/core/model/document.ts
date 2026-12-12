@@ -313,6 +313,7 @@ export class DocModel {
    * release must drop the local model and backend ref without autosave / keep-dirty.
    */
   handoffRelease = false;
+  private ownerGeneration = 0;
   private refreshTimer: ReturnType<typeof setTimeout> | undefined;
   private saving: Promise<void> = Promise.resolve();
   private backendDirty: DocDirtyEvent | null = null;
@@ -442,7 +443,19 @@ export class DocModel {
     return this.manager.settings()?.editor;
   }
 
+  private takeOwnership() {
+    this.ownerGeneration++;
+    this.handoffRelease = false;
+  }
+
+  /** A new view can open and close again while an earlier release waits for edits to sync. */
+  releaseGuard() {
+    const generation = this.ownerGeneration;
+    return () => generation === this.ownerGeneration && !this.closed && !this.inUse();
+  }
+
   addSlot(slot: EditorSlot) {
+    this.takeOwnership();
     this.slots.add(slot);
     // An attachment can load and refresh the document before its first editor opens.
     if (this.meta.language === "go" && this.slots.size === 1 && !this.initialFolds) this.scheduleRefresh(0);
@@ -456,9 +469,13 @@ export class DocModel {
     this.slots.delete(slot);
     if (this.lastFocused === slot) this.lastFocused = null;
     if (!this.inUse()) this.manager.release(this);
+    // The handoff covered only the tab that moved: while another tab or attached view still shows
+    // the document, its later release saves or keeps the changes as usual.
+    else this.handoffRelease = false;
   }
 
   attach(target: DocAttachmentTarget) {
+    this.takeOwnership();
     this.attachments.add(target);
   }
 
@@ -895,6 +912,9 @@ export interface ManagerHost {
   saveAs?(model: DocModel): Promise<boolean>;
 }
 
+/** An event that arrived while a document was opening, applied to its model once registered. */
+type OpeningEvent = { doc: DocId; version: number; apply: (model: DocModel) => void };
+
 export class DocumentManager {
   readonly workspaceHistory = new WorkspaceHistory(
     async () => {
@@ -907,6 +927,11 @@ export class DocumentManager {
   /** Every model sharing a backend document; a file open under two path spellings has more than one. */
   private readonly byDoc = new Map<DocId, Set<DocModel>>();
   private opening = new Map<string, Promise<DocModel>>();
+  /**
+   * One list per first open of a path, from its `doc_open` request until its model is registered:
+   * the versioned events of that time, which another window's edits send before the model exists.
+   */
+  private readonly openingEvents = new Set<OpeningEvent[]>();
   /** Language id → the indentation picker's last choice for that language's files. */
   private readonly chosenIndents = new Map<string, { tabSize: number; insertSpaces: boolean }>();
   contributionsVersion = 0;
@@ -929,7 +954,7 @@ export class DocumentManager {
   start() {
     this.disposers.push(
       this.workspaceHistory.start(),
-      this.backend.onPatched((e) => this.modelsOf(e.doc).forEach((m) => m.sync.remote(e))),
+      this.backend.onPatched((e) => this.deliver(e.doc, e.version, (m) => m.sync.remote(e))),
       this.backend.onLanguage?.((e) => this.modelsOf(e.doc).forEach((m) => m.setLanguage(e.language, e.uiMode))) ??
         (() => {}),
       this.backend.onEncoding?.((e) =>
@@ -939,7 +964,7 @@ export class DocumentManager {
       ) ?? (() => {}),
       this.backend.onReadOnly?.((e) => this.modelsOf(e.doc).forEach((m) => m.onBackendReadOnly(e.readOnly))) ??
         (() => {}),
-      this.backend.onDirty((e) => this.modelsOf(e.doc).forEach((m) => m.onBackendDirty(e))),
+      this.backend.onDirty((e) => this.deliver(e.doc, e.version, (m) => m.onBackendDirty(e))),
     );
     let prev = useEditorRegistry.getState().contributions;
     this.disposers.push(
@@ -983,6 +1008,11 @@ export class DocumentManager {
   private modelsOf(doc: DocId): DocModel[] {
     const models = this.byDoc.get(doc);
     return models ? [...models] : [];
+  }
+
+  private deliver(doc: DocId, version: number, apply: (model: DocModel) => void) {
+    this.modelsOf(doc).forEach(apply);
+    for (const events of this.openingEvents) events.push({ doc, version, apply });
   }
 
   private remember(model: DocModel) {
@@ -1033,6 +1063,8 @@ export class DocumentManager {
     }
     let p = this.opening.get(path);
     if (!p) {
+      const events: OpeningEvent[] = [];
+      this.openingEvents.add(events);
       p = (async () => {
         const catalog = loadLanguageInfos(this.backend);
         void catalog
@@ -1064,9 +1096,12 @@ export class DocumentManager {
         }
         this.byPath.set(path, model);
         this.remember(model);
+        // In arrival order; what the opened text already has (an older dirty state too) is skipped.
+        for (const e of events) if (e.doc === model.doc && e.version >= info.version) e.apply(model);
         _emitEditorEvent({ type: "docOpened", doc: model.doc, path, language: info.language });
         return model;
       })().finally(() => {
+        this.openingEvents.delete(events);
         if (this.opening.get(path) === p) this.opening.delete(path);
       });
       this.opening.set(path, p);
@@ -1077,9 +1112,10 @@ export class DocumentManager {
   /** Called when the last slot of a model goes away. */
   release(model: DocModel) {
     if (model.closed || model.inUse()) return;
+    const canRelease = model.releaseGuard();
     // Defer so that "close tab + reopen in split" in one tick keeps the model.
     queueMicrotask(async () => {
-      if (model.inUse() || model.closed) return;
+      if (!canRelease()) return;
       const handoff = model.handoffRelease;
       model.handoffRelease = false;
       const files = this.settings()?.files;
@@ -1095,9 +1131,9 @@ export class DocumentManager {
       // cover them. An untitled buffer was asked about when its tab closed.
       // Handoff to an aux editor: the sibling window already references the same document.
       if (!handoff && model.getMeta().dirty && !isUntitledUri(model.path)) return;
-      if (model.inUse()) return;
+      if (!canRelease()) return;
       await model.sync.whenIdle();
-      if (model.inUse() || model.closed) return;
+      if (!canRelease()) return;
       this.forget(model);
       try {
         await this.backend.close(model.doc);
