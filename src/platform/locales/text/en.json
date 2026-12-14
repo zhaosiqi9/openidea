@@ -1,10 +1,19 @@
 {
+  "Go to Related Rows": "Go to Related Rows",
+  "Referenced Rows": "Referenced Rows",
+  "Referencing Rows": "Referencing Rows",
+  "Copy Branch Name": "Copy Branch Name",
   "Alphabetically": "Alphabetically",
+  "No server in this group will run": "No server in this group will run",
+  "Install PHPantom in Settings › Languages & Frameworks › Language Servers": "Install PHPantom in Settings › Languages & Frameworks › Language Servers",
+  "Install Phpactor in Settings › Languages & Frameworks › Language Servers (it runs on PHP)": "Install Phpactor in Settings › Languages & Frameworks › Language Servers (it runs on PHP)",
+  "Install Phoxite in Settings › Languages & Frameworks › Language Servers": "Install Phoxite in Settings › Languages & Frameworks › Language Servers",
   "Fields": "Fields",
   "Inherited": "Inherited",
   "Show": "Show",
   "Sort": "Sort",
   "Spring request mappings": "Spring request mappings",
+  "Recursive call": "Recursive call",
   "The program is no longer paused at the evaluation frame": "The program is no longer paused at the evaluation frame",
   "java-analyzer can assign fields and array elements only in the stopped thread's top frame": "java-analyzer can assign fields and array elements only in the stopped thread's top frame",
   "Cannot find writable variable `{name}` in this frame": "Cannot find writable variable `{name}` in this frame",
@@ -6783,5 +6792,6 @@
   "The project has no Packages/manifest.json": "The project has no Packages/manifest.json",
   "Packages/manifest.json is not a valid package manifest": "Packages/manifest.json is not a valid package manifest",
   "This is not a Unity project": "This is not a Unity project",
-  "Save Packages/manifest.json first, then try again.": "Save Packages/manifest.json first, then try again."
+  "Save Packages/manifest.json first, then try again.": "Save Packages/manifest.json first, then try again.",
+  "Refresh Comparison": "Refresh Comparison"
 }
