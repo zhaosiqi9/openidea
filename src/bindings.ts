@@ -15237,6 +15237,8 @@ export type NewAgentTask_Deserialize = {
 	 *  restart, and the agent keeps no session history of its own for it.
 	 */
 	ephemeral?: boolean,
+	/**  Restrict this ephemeral task to rewriting a draft with a verified model and read-only mode. */
+	promptOptimization?: boolean,
 	/**  Starts a swarm: the task becomes its coordinator. */
 	swarm?: boolean,
 };
@@ -15269,6 +15271,8 @@ export type NewAgentTask_Serialize = {
 	 *  restart, and the agent keeps no session history of its own for it.
 	 */
 	ephemeral: boolean,
+	/**  Restrict this ephemeral task to rewriting a draft with a verified model and read-only mode. */
+	promptOptimization?: boolean,
 	/**  Starts a swarm: the task becomes its coordinator. */
 	swarm?: boolean,
 };
@@ -20571,7 +20575,7 @@ compileErrors: boolean };
 export type UnityPackage = 
 /**  Also when the project takes it from a folder, a fork or an untagged revision. */
 "installed" | "missing" | 
-/**  Added from a tag older than the version the IDE needs. */
+/**  Added from a tag older than the version the IDE offers. */
 "outdated" | 
 /**  The manifest is missing or invalid. */
 "unreadable";
