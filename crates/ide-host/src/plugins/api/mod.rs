@@ -867,6 +867,7 @@ pub(super) struct Shared {
     pub ledger: Arc<Mutex<Ledger>>,
     pub project_pins: ProjectPins,
     pub event_editors: RwLock<HashMap<String, ide_plugin::EditorContext>>,
+    providers: Arc<super::providers::Providers>,
     /// Validated UI declarations (settings schemas, declared views).
     pub ui: Arc<ide_extension::UiStore>,
     /// Extension points plugins declare and what was contributed to them.
@@ -915,9 +916,11 @@ impl Shared {
         pins: Arc<RwLock<HashMap<(String, String), ProgramPin>>>,
         ui: Arc<ide_extension::UiStore>,
         ledger: Arc<Mutex<Ledger>>,
+        providers: Arc<super::providers::Providers>,
         registry: Arc<ide_extension::ExtensionRegistry>,
     ) -> Arc<Self> {
         Arc::new(Self {
+            providers,
             ui,
             registry,
             locale: RwLock::new("en".into()),
@@ -2472,8 +2475,8 @@ impl HostApi for PluginApi {
         cancel: &CancellationToken,
         timeout: Duration,
     ) -> Result<String, HostError> {
-        super::execution::label(&key, 128)?;
-        super::execution::label(&title, 256)?;
+        ide_plugin::validate_label(&key, 128)?;
+        ide_plugin::validate_label(&title, 256)?;
         let root =
             self.shared.project_of(client).ok_or_else(|| HostError::Invalid("no project in this window".into()))?;
         if !self.shared.workspace().is_some_and(|w| w.trusted(&root)) {
@@ -2583,10 +2586,7 @@ impl HostApi for PluginApi {
         Ok(())
     }
     fn open_diff(&self, client: &str, diff: ide_plugin::FileDiff, file_name: Option<String>) -> Result<(), HostError> {
-        super::execution::validate_file_diff(&diff)?;
-        if let Some(name) = &file_name {
-            super::execution::label(name, 256)?;
-        }
+        ide_plugin::validate_file_diff(&diff, file_name.as_deref())?;
         self.shared.sink.emit(Some(client), PluginEvent::OpenDiff { plugin_id: self.id().into(), diff, file_name });
         Ok(())
     }
@@ -3320,6 +3320,26 @@ impl HostApi for PluginApi {
 
     fn buffer_text(&self, path: &Path) -> Option<String> {
         self.shared.workspace()?.buffer_text(path)
+    }
+
+    fn refresh_line_markers(&self, root: &Path, path: Option<&Path>) -> Result<(), HostError> {
+        let languages = self.shared.providers.languages_for(super::ProviderKind::LineMarkers, Some(self.id()));
+        if languages.is_empty() {
+            return Err(HostError::Invalid("the plugin declares no line-markers provider".into()));
+        }
+        if !self.shared.workspace().is_some_and(|w| w.trusted(root)) {
+            return Err(HostError::Denied("project is not trusted".into()));
+        }
+        self.shared.sink.emit(
+            None,
+            PluginEvent::LineMarkersChanged {
+                plugin_id: self.id().into(),
+                root: root.into(),
+                path: path.map(Into::into),
+                languages,
+            },
+        );
+        Ok(())
     }
 
     fn document(&self, path: &Path) -> Option<(u64, String)> {
