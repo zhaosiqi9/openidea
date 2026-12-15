@@ -1289,7 +1289,7 @@ export const commands = {
 	iosSimulatorBoot: (udid: string) => typedError<null, IdeError>(__TAURI_INVOKE("ios_simulator_boot", { udid })),
 	/**  Follows simulator `udid`'s unified log until the request is cancelled or it shuts down. */
 	iosSimulatorLog: (request: RequestId, udid: string, onLines: Channel<LogcatLine[]>) => typedError<null, IdeError>(__TAURI_INVOKE("ios_simulator_log", { request, udid, onLines })),
-	/**  Opens Simulator.app. */
+	/**  Opens Simulator.app (Device Hub in Xcode 27) of the project's Xcode. */
 	iosSimulatorOpenApp: () => typedError<null, IdeError>(__TAURI_INVOKE("ios_simulator_open_app")),
 	iosSimulatorShutdown: (udid: string) => typedError<null, IdeError>(__TAURI_INVOKE("ios_simulator_shutdown", { udid })),
 	/**
@@ -1322,6 +1322,11 @@ export const commands = {
 	 *  scans (Spring mapping paths) resolve constants a dependency declares.
 	 */
 	javaLibraryConstants: (className: string) => typedError<string | null, IdeError>(__TAURI_INVOKE("java_library_constants", { className })),
+	/**
+	 *  The name jdtls imported `module`'s Java project under, from java-debug's main-class resolution
+	 *  (`main_class` picks among several); `None` when it found no main class to tell.
+	 */
+	javaProjectName: (module: string, mainClass: string | null) => typedError<string | null, IdeError>(__TAURI_INVOKE("java_project_name", { module, mainClass })),
 	/**
 	 *  Cancellable with `cancel_request(request)`.
 	 *  Builds according to `policy`, then resolves the runtime (or test)
