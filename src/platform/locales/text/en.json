@@ -257,7 +257,6 @@
   "Add Interpreter…": "Add Interpreter…",
   "Add JARs for Java code assistance and Run/Debug, or class directories for Run/Debug only. Libraries are listed under External Libraries.": "Add JARs for Java code assistance and Run/Debug, or class directories for Run/Debug only. Libraries are listed under External Libraries.",
   "Add JARs…": "Add JARs…",
-  "Add JAR…": "Add JAR…",
   "Add JDBC Driver": "Add JDBC Driver",
   "Add JDK from Disk…": "Add JDK from Disk…",
   "Add Java Exception Breakpoint": "Add Java Exception Breakpoint",
@@ -3107,6 +3106,7 @@
   "Kotlin Class/File": "Kotlin Class/File",
   "Kotlin JUnit5 Test Method": "Kotlin JUnit5 Test Method",
   "LFS files of {name} are not downloaded": "LFS files of {name} are not downloaded",
+  "Lambda": "Lambda",
   "Language Server Process": "Language Server Process",
   "Language Servers": "Language Servers",
   "Language level": "Language level",
@@ -5327,7 +5327,6 @@
   "Select JRE": "Select JRE",
   "Select Laravel Pint Configuration File": "Select Laravel Pint Configuration File",
   "Select Last Tab": "Select Last Tab",
-  "Select Library JAR": "Select Library JAR",
   "Select Maven toolchains.xml": "Select Maven toolchains.xml",
   "Select Merge Variant": "Select Merge Variant",
   "Select Methods to Override": "Select Methods to Override",
@@ -7389,5 +7388,11 @@
   "Pair Host…": "Pair Host…",
   "Paired ({name})": "Paired ({name})",
   "Remote Development Settings…": "Remote Development Settings…",
-  "Pair This Host": "Pair This Host"
+  "Pair This Host": "Pair This Host",
+  "Show Bytecode": "Show Bytecode",
+  "Shows the javap output of the compiled class at the caret": "Shows the javap output of the compiled class at the caret",
+  "{name} is not compiled yet": "{name} is not compiled yet",
+  "{name} changed since it was compiled": "{name} changed since it was compiled",
+  "Show Bytecode works on a Java source file": "Show Bytecode works on a Java source file",
+  "No class at the caret to show the bytecode of": "No class at the caret to show the bytecode of"
 }
