@@ -153,6 +153,7 @@ work), but 0.1 code no longer runs: rebuild it against the 1.0 SDK.
 | `cloneSources`      | `id`, `label`, `icon?` (icon name or package SVG), `web` — an entry of the Clone Repository dialog whose page posts the chosen URL (API 1.21; _Clone sources_)                                                                                                                                                                                                                             | no            |
 | `fileIcons`         | `id`, `patterns` (file names), `icon` (SVG), `iconDark?` — whatever icon theme is in use                                                                                                                                                                                                                                                                                                   | no            |
 | `fileTemplates`     | `id`, `name`, `extension`, `path`; API 1.3: `fileName`, `variables = [{ name, prompt }]` — New menu                                                                                                                                                                                                                                                                                        | no            |
+| `projectGenerators` | `path` (`generators/<id>.toml` format; optional `icon = "<file>.svg"` and `[[remote-fields]]`) — Welcome / File › New Project (API 1.24)                                                                                                                                                                                                                                                   | no            |
 | `commitChecks`      | `id`, `title` — a before-commit check in Commit Options (see _Commits_)                                                                                                                                                                                                                                                                                                                    | yes           |
 | `serverCommands`    | `server`, `command`, `run` — a language server's client command run by this plugin's command (API 1.9; see _Commands a server hands to the client_)                                                                                                                                                                                                                                        |
 
@@ -356,6 +357,7 @@ machine. Users can revoke optional capabilities in Settings › Plugins.
 | `vcs.read`               | low    | `Project::vcs_status`, `vcs_remotes`, `vcs_log`, `vcs_blame`, `vcs_diff` (new reads require trust), `host::pending_commit`, before-commit checks                                                                                       |
 | `vcs.write`              | medium | `Project::vcs_fetch` (trusted projects only), `host::set_commit_message`                                                                                                                                                               |
 | `build.read`             | low    | API 1.10 (`build_dependencies`), API 1.21 (`sdks`, `artifacts`), API 1.23 (`maven_projects`, `maven_dependencies`): Maven / Gradle dependency graph, installed SDKs/toolchains, and Project Structure artifacts; trusted projects only |
+| `project.structure`      | high   | API 1.24 (`Project::set_structure`): contribute source, test and excluded folders, libraries, module JDKs and module dependencies, merged under the user's Project Structure and kept out of the settings file; trusted projects only  |
 | `build.run`              | high   | API 1.23 (`reload_maven`, `run_maven`): reload Maven projects and run, debug, or save Maven goal configurations through the IDE's Maven runner; trusted projects only                                                                  |
 | `storage`                | low    | `host::storage` (64 MiB per plugin, counting UTF-8 bytes of keys and values)                                                                                                                                                           |
 | `events`                 | low    | file opened/saved, editor focused, repository changed events                                                                                                                                                                           |
@@ -438,6 +440,17 @@ are always available. Calling a gated function without its capability returns
 API 1.24.0 is in development on `main`. Use `engines.openidea = "^1.24"` and the
 matching SDK. Plugins for 1.23 and earlier keep working.
 
+`[[contributes.projectGenerators]]` adds New Project generators in the format of the
+built-in `generators/<id>.toml`, with an optional package SVG `icon` and
+`[[remote-fields]]` (choices from an HTTPS JSON endpoint, with offline `fallback`
+options). A program a generator runs derives a `process:<program>` capability and a
+remote field's host a `net:<host>` capability.
+
+Declare `modeless = true` on a `[[contributes.dialogs]]` entry to keep the
+workbench interactive while the dialog is open, and to reveal it from a
+background event: the desktop opens it in the last focused window whose project
+has the plugin enabled, waiting for a window when none is open yet.
+
 With `agents.limits`, call `host::agent_usage_limits(provider)` to read the last
 usage windows reported by that agent. Each window has a name, a percentage used
 and an optional reset time. Subscribe to `agent-limits-changed` to read them
@@ -465,6 +478,21 @@ background sync or out-of-band state update without needing `ide.commands`.
 
 Use the [change-review provider](#read-only-change-reviews) to display a native
 file tree, diff preview and read-only snapshots.
+
+- **Project Structure from a plugin (`project.structure`).** A build-tool plugin (Bazel,
+  Buck, Pants) gives the IDE the project model it knows with
+  `Project::set_structure(&ProjectStructure)` (`project-structure.set`): source, test and
+  resource roots, excluded folders, libraries with their source jars, and a module's JDK,
+  language level and dependencies (`StructureDependency`: `kind` `module` or `library`, a
+  `target` module path or library name, `scope`, `exported`). The host keeps it in memory, never in `.openidea/settings.toml`, merges it
+  under the user's own Project Structure (a folder the user marked keeps the user's mark, an
+  unmarked folder stays unmarked, a user library or module of the same name wins) and applies
+  it without a reopen: roots and the index, External Libraries and the language servers
+  follow. The windows show contributed folders as detected from `plugin:<id>`. Calling it
+  again replaces the contribution, an empty one clears it, and disabling or uninstalling the
+  plugin removes it. A folder outside the project, a duplicate library, an unknown scope, a
+  dependency on a library the contribution doesn't define, or a JDK `Project::sdks(Some("jdk"))` doesn't list is `Error::Invalid`. High risk; trusted
+  projects only.
 
 ### API 1.23
 
@@ -1102,6 +1130,7 @@ then run `openidea-plugin check`.
 | `Project::vcs_blame(path)`                                                                                     | `vcs.blame`                                  | API 1.4: attribution including unsaved editor text. Requires `vcs.read` and trust.                                                                                                                                                                                                                                                                                                                                                          |
 | `Project::build_dependencies(module)`                                                                          | `build.dependencies`                         | API 1.10: the Maven / Gradle dependency graph the IDE resolved, flat, each module a root; nothing is resolved for the call. Requires `build.read` and trust.                                                                                                                                                                                                                                                                                |
 | `Project::sdks(kind)`                                                                                          | `build.sdks`                                 | API 1.21: installed interpreters, JDKs, and toolchains visible to the IDE (optional `kind` filter, `active = true` for the project selection). Requires `build.read` and trust.                                                                                                                                                                                                                                                             |
+| `Project::set_structure(structure)`                                                                            | `project-structure.set`                      | API 1.24: replaces the Project Structure the plugin contributes (roots, excluded folders, libraries, module JDKs) and applies it without a reopen; never written to the settings file. Requires `project.structure` and trust.                                                                                                                                                                                                              |
 | `Project::artifacts()`                                                                                         | `build.artifacts`                            | API 1.21: deployable Maven/Gradle WAR artifacts from the build model and Project Structure › Artifacts entries (`id`, `origin`, `tool`). Requires `build.read` and trust.                                                                                                                                                                                                                                                                   |
 | `Project::vcs_diff(path, against)`                                                                             | `vcs.diff`                                   | API 1.4: disk working tree against HEAD/revision, optionally one file. None outside Git; fails above 4 MiB. Requires `vcs.read` and trust.                                                                                                                                                                                                                                                                                                  |
 | `TextEditor::apply_edits(version, edits)`                                                                      | `editor.text-editor.apply-edits`             | One undoable change, only if the document is still at `version` — else `Error::Stale` and nothing changes. `transform_selections` retries once.                                                                                                                                                                                                                                                                                             |
@@ -1328,11 +1357,12 @@ for (i, node) in graph.iter().enumerate() {
 }
 ```
 
-| SDK                                   | WIT                                   | Notes                                                                                                                      |
-| ------------------------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `Project::build_dependencies(module)` | `build.dependencies(project, module)` | A flat `list<dependency-node>`, modules first                                                                              |
-| `Project::sdks(kind)`                 | `build.sdks(project, kind)`           | API 1.21: `list<sdk-info>` installed SDKs/toolchains, optional `kind` filter                                               |
-| `Project::artifacts()`                | `build.artifacts(project)`            | API 1.21: `list<artifact-info>` build-model WAR modules and Project Structure › Artifacts entries (`id`, `origin`, `tool`) |
+| SDK                                   | WIT                                         | Notes                                                                                                                      |
+| ------------------------------------- | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `Project::build_dependencies(module)` | `build.dependencies(project, module)`       | A flat `list<dependency-node>`, modules first                                                                              |
+| `Project::sdks(kind)`                 | `build.sdks(project, kind)`                 | API 1.21: `list<sdk-info>` installed SDKs/toolchains, optional `kind` filter                                               |
+| `Project::set_structure(structure)`   | `project-structure.set(project, structure)` | API 1.24: replaces the plugin's Project Structure contribution; empty clears it                                            |
+| `Project::artifacts()`                | `build.artifacts(project)`                  | API 1.21: `list<artifact-info>` build-model WAR modules and Project Structure › Artifacts entries (`id`, `origin`, `tool`) |
 
 - WIT records can't nest, so the graph is a flat list. Each module is a root
   (`parent` none, empty `scope`) — a Maven module by its `groupId:artifactId`, a
@@ -3368,8 +3398,12 @@ it or switching to another window closes it as well (with the same `closed`
 event). Leave it off for a dialog that holds input the user shouldn't lose to a
 stray click.
 
-For something that stays open beside the editor without taking the keyboard,
-use an [overlay](#overlays) or a tool window.
+With API 1.24, `modeless = true` declares a persistent dialog that keeps the
+workbench interactive and does not take keyboard focus when it opens. A background
+command or event may reveal it without a window. The desktop delivers that request
+to the last focused window that has the plugin enabled (including the welcome
+screen), or retains it until a window
+subscribes. `modeless` and `popup` are mutually exclusive.
 
 #### Web tabs
 

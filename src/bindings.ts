@@ -281,6 +281,11 @@ export const commands = {
 	text: string,
 	files: IpcPath[],
 	images: AgentImage[],
+	/**
+	 *  The file open in the editor when the message was sent. Only a hint of where the user
+	 *  is looking; unlike `files`, its text is never embedded.
+	 */
+	editor?: EditorContext | null,
 } | null, IdeError>(__TAURI_INVOKE("agent_rollback", { task, turns, files })),
 	/**  Rollback: the task's changed files among `paths` (all without) back as `view` compares them. */
 	agentRollbackChanges: (task: string, paths: string[] | null, view: 
@@ -1745,6 +1750,8 @@ export const commands = {
 	/**  Zero-based lines and UTF-16 columns, end exclusive. */
 	selection: Range,
 	selectedText: string,
+	/**  Only get_current_file treats the last text tab as current while an agent tab is active. */
+	agentFallback?: boolean,
 } | null, focused: boolean) => typedError<null, IdeError>(__TAURI_INVOKE("mcp_set_focused_editor", { editor, focused })),
 	mcpSetOpenEditors: (paths: IpcPath[]) => typedError<null, IdeError>(__TAURI_INVOKE("mcp_set_open_editors", { paths })),
 	mcpUiReady: (ready: boolean) => typedError<null, IdeError>(__TAURI_INVOKE("mcp_ui_ready", { ready })),
@@ -2598,7 +2605,7 @@ export const commands = {
 	sbtSync: (request: RequestId, onProgress: Channel<SyncProgress>) => typedError<BuildModel, IdeError>(__TAURI_INVOKE("sbt_sync", { request, onProgress })),
 	sbtUnlinkProjects: (paths: string[]) => typedError<BuildModel, IdeError>(__TAURI_INVOKE("sbt_unlink_projects", { paths })),
 	/**  The project generators File › New Project offers, in list order. */
-	scaffoldCatalog: () => __TAURI_INVOKE<GeneratorInfo[]>("scaffold_catalog"),
+	scaffoldCatalog: () => __TAURI_INVOKE<GeneratorInfo_Serialize[]>("scaffold_catalog"),
 	/**
 	 *  Creates a project, streaming progress through `on_event`, and returns its directory,
 	 *  trusted. Cancellable with `cancel_request(request)`; a failed or cancelled run leaves nothing.
@@ -2816,7 +2823,10 @@ export const commands = {
 	 *  frontend's IDE-level `storage` (live / file templates, macros) to `path`.
 	 */
 	settingsExport: (path: string, storage: { [key in string]: string }) => typedError<null, IdeError>(__TAURI_INVOKE("settings_export", { path, storage })),
-	/**  Effective settings for the window's project, or global settings without one. */
+	/**
+	 *  Effective settings for the window's project, or global settings without one. What plugins
+	 *  contribute (`project-structure.set`) is left out: the Settings dialog writes from these.
+	 */
 	settingsGet: () => __TAURI_INVOKE<Settings_Serialize>("settings_get"),
 	/**
 	 *  Defaults plus the global layer, without any project's values: what new
@@ -3124,6 +3134,21 @@ export const commands = {
 	unityEditorCommand: (command: UnityCommand) => typedError<null, IdeError>(__TAURI_INVOKE("unity_editor_command", { command })),
 	/**  Follows the Unity Editor while the project is open and trusted. Changes arrive as `IdeEvent::UnityEditor`. */
 	unityEditorState: () => typedError<UnityEditorState, IdeError>(__TAURI_INVOKE("unity_editor_state")),
+	/**
+	 *  Follows the running Unity Editor's `com.unity.pipeline` service while the project is open and
+	 *  trusted. Changes arrive as `IdeEvent::UnityPipeline`.
+	 */
+	unityPipelineState: () => typedError<UnityPipelineState, IdeError>(__TAURI_INVOKE("unity_pipeline_state")),
+	/**
+	 *  The read-only Unity project model: editor version, installed packages, assembly definitions
+	 *  and `.asmref` files with resolved GUID references, and diagnostics about the assembly graph.
+	 */
+	unityProjectModel: (request: RequestId) => typedError<UnityProjectModel, IdeError>(__TAURI_INVOKE("unity_project_model", { request })),
+	/**
+	 *  Triggers a script recompile through `com.unity.pipeline`, waits through any domain reload,
+	 *  publishes compiler errors to Problems and returns the outcome.
+	 */
+	unityRecompileScripts: (request: RequestId) => typedError<UnityRecompileResult, IdeError>(__TAURI_INVOKE("unity_recompile_scripts", { request })),
 	vcsAcceptConflictSide: (paths: string[], side: ConflictSide) => typedError<null, IdeError>(__TAURI_INVOKE("vcs_accept_conflict_side", { paths, side })),
 	vcsAddToIgnore: (paths: string[], destination: IgnoreDestination) => typedError<IpcPath[], IdeError>(__TAURI_INVOKE("vcs_add_to_ignore", { paths, destination })),
 	vcsAddWorktree: (repo: string | null, path: string, commitish: string, newBranch: string | null, copyConfig: boolean | null, setup: {
@@ -5253,6 +5278,11 @@ export type AgentPrompt_Deserialize = {
 	text: string,
 	files: IpcPath[],
 	images: AgentImage[],
+	/**
+	 *  The file open in the editor when the message was sent. Only a hint of where the user
+	 *  is looking; unlike `files`, its text is never embedded.
+	 */
+	editor?: EditorContext | null,
 };
 
 /**  A message to the agent: text, plus files to look at and images. */
@@ -5264,6 +5294,11 @@ export type AgentPrompt_Serialize = {
 	text: string,
 	files: IpcPath[],
 	images: AgentImage[],
+	/**
+	 *  The file open in the editor when the message was sent. Only a hint of where the user
+	 *  is looking; unlike `files`, its text is never embedded.
+	 */
+	editor?: EditorContext | null,
 };
 
 export type AgentProvider = AgentProvider_Serialize | AgentProvider_Deserialize;
@@ -6499,6 +6534,11 @@ export type AppearanceSettings_Deserialize = {
 	mainToolbar?: MainToolbarSettings | null,
 	/**  Appearance › Background Image: an image shown through the IDE window. */
 	backgroundImage?: BackgroundImageSettings,
+	/**
+	 *  Translucent, blurred surfaces over the background image. `None` follows the
+	 *  selected theme: its `glass` defaults, or off.
+	 */
+	glass?: GlassSettings | null,
 	/**  Appearance › Presentation Assistant: the name and shortcut of each action run. */
 	presentationAssistant?: PresentationAssistantSettings,
 };
@@ -6593,6 +6633,11 @@ export type AppearanceSettings_Serialize = {
 	mainToolbar: MainToolbarSettings | null,
 	/**  Appearance › Background Image: an image shown through the IDE window. */
 	backgroundImage: BackgroundImageSettings,
+	/**
+	 *  Translucent, blurred surfaces over the background image. `None` follows the
+	 *  selected theme: its `glass` defaults, or off.
+	 */
+	glass: GlassSettings | null,
 	/**  Appearance › Presentation Assistant: the name and shortcut of each action run. */
 	presentationAssistant: PresentationAssistantSettings,
 };
@@ -9984,28 +10029,28 @@ export type DiffSide = DiffSide_Serialize | DiffSide_Deserialize;
 /**  One side of a diff window's comparison (the UI's `DiffSide`, `diffInput.ts`). */
 export type DiffSide_Deserialize = 
 /**  File content at a Git revision (`HEAD`, `:0` = index, a commit id). */
-({ type: "rev"; rev: string; path?: string | null; label?: string | null }) & { id?: never; labelDetail?: never; text?: never } | 
+({ type: "rev"; rev: string; path?: string | null; label?: string | null }) & { editable?: never; id?: never; labelDetail?: never; text?: never } | 
 /**  The working file (unsaved editor buffer included). */
-({ type: "worktree"; label?: string | null; labelDetail?: string | null }) & { id?: never; path?: never; rev?: never; text?: never } | 
+({ type: "worktree"; label?: string | null; labelDetail?: string | null }) & { editable?: never; id?: never; path?: never; rev?: never; text?: never } | 
 /**  Another file (Compare With…, Compare Files). */
-({ type: "file"; path: string; label?: string | null }) & { id?: never; labelDetail?: never; rev?: never; text?: never } | 
+({ type: "file"; path: string; label?: string | null }) & { editable?: never; id?: never; labelDetail?: never; rev?: never; text?: never } | 
 /**  Literal text, such as clipboard contents or an editor selection. */
-({ type: "text"; text: string; label: string; labelDetail?: string | null }) & { id?: never; path?: never; rev?: never } | 
+({ type: "text"; text: string; label: string; labelDetail?: string | null; editable?: boolean }) & { id?: never; path?: never; rev?: never } | 
 /**  A Local History revision. */
-({ type: "history"; id: string; label: string }) & { labelDetail?: never; path?: never; rev?: never; text?: never };
+({ type: "history"; id: string; label: string }) & { editable?: never; labelDetail?: never; path?: never; rev?: never; text?: never };
 
 /**  One side of a diff window's comparison (the UI's `DiffSide`, `diffInput.ts`). */
 export type DiffSide_Serialize = 
 /**  File content at a Git revision (`HEAD`, `:0` = index, a commit id). */
-({ type: "rev"; rev: string; path?: string | null; label?: string | null }) & { id?: never; labelDetail?: never; text?: never } | 
+({ type: "rev"; rev: string; path?: string | null; label?: string | null }) & { editable?: never; id?: never; labelDetail?: never; text?: never } | 
 /**  The working file (unsaved editor buffer included). */
-({ type: "worktree"; label?: string | null; labelDetail?: string | null }) & { id?: never; path?: never; rev?: never; text?: never } | 
+({ type: "worktree"; label?: string | null; labelDetail?: string | null }) & { editable?: never; id?: never; path?: never; rev?: never; text?: never } | 
 /**  Another file (Compare With…, Compare Files). */
-({ type: "file"; path: string; label?: string | null }) & { id?: never; labelDetail?: never; rev?: never; text?: never } | 
+({ type: "file"; path: string; label?: string | null }) & { editable?: never; id?: never; labelDetail?: never; rev?: never; text?: never } | 
 /**  Literal text, such as clipboard contents or an editor selection. */
-({ type: "text"; text: string; label: string; labelDetail?: string | null }) & { id?: never; path?: never; rev?: never } | 
+({ type: "text"; text: string; label: string; labelDetail?: string | null; editable?: boolean }) & { id?: never; path?: never; rev?: never } | 
 /**  A Local History revision. */
-({ type: "history"; id: string; label: string }) & { labelDetail?: never; path?: never; rev?: never; text?: never };
+({ type: "history"; id: string; label: string }) & { editable?: never; labelDetail?: never; path?: never; rev?: never; text?: never };
 
 export type DirectoryCompareEntry = {
 	path: string,
@@ -10661,6 +10706,15 @@ export type EditorConfigProps = {
 	trimTrailingWhitespace: boolean | null,
 	insertFinalNewline: boolean | null,
 	maxLineLength: number | null,
+};
+
+/**  The editor state the user's message was sent from. */
+export type EditorContext = {
+	path: IpcPath,
+	/**  The file's tab was shown; `false` while another tab (this chat) was. */
+	visible: boolean,
+	/**  The editor holds changes that are not saved to the file. */
+	dirty: boolean,
 };
 
 /**  Editor › General (mouse, scrolling, soft wraps, virtual space, saving). */
@@ -11602,6 +11656,8 @@ export type FocusedEditor = {
 	/**  Zero-based lines and UTF-16 columns, end exclusive. */
 	selection: Range,
 	selectedText: string,
+	/**  Only get_current_file treats the last text tab as current while an agent tab is active. */
+	agentFallback?: boolean,
 };
 
 export type FoldKind = "region" | "comment" | "imports" | "compact";
@@ -11789,11 +11845,44 @@ export type GeneralSettings = {
 };
 
 /**  One entry of File › New Project. */
-export type GeneratorInfo = {
+export type GeneratorInfo = GeneratorInfo_Serialize | GeneratorInfo_Deserialize;
+
+/**  One entry of File › New Project. */
+export type GeneratorInfo_Deserialize = {
 	id: string,
 	name: string,
 	group: string,
 	icon: string,
+	/**  Sanitized SVG markup when the generator provides a custom plugin icon. */
+	iconSvg?: string | null,
+	order: number,
+	description: string,
+	/**  Apple platforms whose tab of the Xcode Project chooser lists it; empty for other generators. */
+	platforms: string[],
+	/**  Its section in that chooser. */
+	section: string,
+	/**  A regex the project name must match. */
+	namePattern: string | null,
+	/**  Offer "Create Git repository". */
+	git: boolean,
+	fields: Field[],
+	/**
+	 *  The project folder's name when it isn't the project name: a template over the fields
+	 *  shown (a hidden field has its default), like [`Field::default`]; empty renders the name.
+	 */
+	directory: string | null,
+	/**  More fields come from `scaffold_options` (a project service's metadata). */
+	dynamic: boolean,
+};
+
+/**  One entry of File › New Project. */
+export type GeneratorInfo_Serialize = {
+	id: string,
+	name: string,
+	group: string,
+	icon: string,
+	/**  Sanitized SVG markup when the generator provides a custom plugin icon. */
+	iconSvg?: string | null,
 	order: number,
 	description: string,
 	/**  Apple platforms whose tab of the Xcode Project chooser lists it; empty for other generators. */
@@ -12039,6 +12128,19 @@ export type GithubSettings = {
 	 *  Empty means automatic (`gh`'s own active account, with no `GH_TOKEN` injected).
 	 */
 	account?: string,
+};
+
+/**  Appearance › Glass: translucent, blurred surfaces that let the background image show. */
+export type GlassSettings = {
+	enabled?: boolean,
+	/**  Percent, 0–100: how opaque the workbench surfaces stay (100 is opaque). */
+	uiSolidity?: number,
+	/**  Percent, 0–100: how opaque menus, popups and dialogs stay. */
+	popupSolidity?: number,
+	/**  Blur radius in pixels, 0–40. */
+	blur?: number,
+	/**  Percent, 100–300. */
+	saturation?: number,
 };
 
 /**  The `global.json` `dotnet` reads for the project: the nearest one at or above its folder. */
@@ -12731,6 +12833,8 @@ oomConfigPath?: string | null }) & { actions?: never; baseVersion?: never; body?
 ({ type: "flutterDevices"; list: FlutterDeviceList }) & { actions?: never; baseVersion?: never; body?: never; byAgent?: never; cancellable?: never; cancelled?: never; changes?: never; code?: never; created?: never; deleted?: never; dest?: never; dirs?: never; dirty?: never; doc?: never; done?: never; encoding?: never; error?: never; event?: never; files?: never; fraction?: never; hasBom?: never; host?: never; id?: never; ignoreRules?: never; indexing?: never; installTool?: never; items?: never; key?: never; kind?: never; label?: never; language?: never; level?: never; line?: never; lineEnding?: never; message?: never; modified?: never; moves?: never; name?: never; oomConfigPath?: never; oomMessage?: never; path?: never; paths?: never; prompt?: never; readOnly?: never; remember?: never; removed?: never; request?: never; root?: never; run?: never; scan?: never; selection?: never; server?: never; session?: never; source?: never; state?: never; status?: never; symbols?: never; takeFocus?: never; takenOver?: never; terminal?: never; title?: never; trusted?: never; uiMode?: never; update?: never; uri?: never; vcs?: never; version?: never; workspaceEdit?: never } | 
 /**  The Unity Editor that has the project open started, stopped, or changed state. */
 ({ type: "unityEditor"; state: UnityEditorState }) & { actions?: never; baseVersion?: never; body?: never; byAgent?: never; cancellable?: never; cancelled?: never; changes?: never; code?: never; created?: never; deleted?: never; dest?: never; dirs?: never; dirty?: never; doc?: never; done?: never; encoding?: never; error?: never; event?: never; files?: never; fraction?: never; hasBom?: never; host?: never; id?: never; ignoreRules?: never; indexing?: never; installTool?: never; items?: never; key?: never; kind?: never; label?: never; language?: never; level?: never; line?: never; lineEnding?: never; list?: never; message?: never; modified?: never; moves?: never; name?: never; oomConfigPath?: never; oomMessage?: never; path?: never; paths?: never; prompt?: never; readOnly?: never; remember?: never; removed?: never; request?: never; root?: never; run?: never; scan?: never; selection?: never; server?: never; session?: never; source?: never; status?: never; symbols?: never; takeFocus?: never; takenOver?: never; terminal?: never; title?: never; trusted?: never; uiMode?: never; update?: never; uri?: never; vcs?: never; version?: never; workspaceEdit?: never } | 
+/**  The running Unity Editor's com.unity.pipeline service changed state. */
+({ type: "unityPipeline"; state: UnityPipelineState }) & { actions?: never; baseVersion?: never; body?: never; byAgent?: never; cancellable?: never; cancelled?: never; changes?: never; code?: never; created?: never; deleted?: never; dest?: never; dirs?: never; dirty?: never; doc?: never; done?: never; encoding?: never; error?: never; event?: never; files?: never; fraction?: never; hasBom?: never; host?: never; id?: never; ignoreRules?: never; indexing?: never; installTool?: never; items?: never; key?: never; kind?: never; label?: never; language?: never; level?: never; line?: never; lineEnding?: never; list?: never; message?: never; modified?: never; moves?: never; name?: never; oomConfigPath?: never; oomMessage?: never; path?: never; paths?: never; prompt?: never; readOnly?: never; remember?: never; removed?: never; request?: never; root?: never; run?: never; scan?: never; selection?: never; server?: never; session?: never; source?: never; status?: never; symbols?: never; takeFocus?: never; takenOver?: never; terminal?: never; title?: never; trusted?: never; uiMode?: never; update?: never; uri?: never; vcs?: never; version?: never; workspaceEdit?: never } | 
 /**  Files or directories changed on disk (after debouncing, ignore rules applied). */
 ({ type: "fsChanged"; created: IpcPath[]; modified: IpcPath[]; removed: IpcPath[]; 
 /**  Subtrees whose ignore rules changed, after the matchers were rebuilt. */
@@ -12895,6 +12999,8 @@ oomConfigPath?: string | null }) & { actions?: never; baseVersion?: never; body?
 ({ type: "flutterDevices"; list: FlutterDeviceList }) & { actions?: never; baseVersion?: never; body?: never; byAgent?: never; cancellable?: never; cancelled?: never; changes?: never; code?: never; created?: never; deleted?: never; dest?: never; dirs?: never; dirty?: never; doc?: never; done?: never; encoding?: never; error?: never; event?: never; files?: never; fraction?: never; hasBom?: never; host?: never; id?: never; ignoreRules?: never; indexing?: never; installTool?: never; items?: never; key?: never; kind?: never; label?: never; language?: never; level?: never; line?: never; lineEnding?: never; message?: never; modified?: never; moves?: never; name?: never; oomConfigPath?: never; oomMessage?: never; path?: never; paths?: never; prompt?: never; readOnly?: never; remember?: never; removed?: never; request?: never; root?: never; run?: never; scan?: never; selection?: never; server?: never; session?: never; source?: never; state?: never; status?: never; symbols?: never; takeFocus?: never; takenOver?: never; terminal?: never; title?: never; trusted?: never; uiMode?: never; update?: never; uri?: never; vcs?: never; version?: never; workspaceEdit?: never } | 
 /**  The Unity Editor that has the project open started, stopped, or changed state. */
 ({ type: "unityEditor"; state: UnityEditorState }) & { actions?: never; baseVersion?: never; body?: never; byAgent?: never; cancellable?: never; cancelled?: never; changes?: never; code?: never; created?: never; deleted?: never; dest?: never; dirs?: never; dirty?: never; doc?: never; done?: never; encoding?: never; error?: never; event?: never; files?: never; fraction?: never; hasBom?: never; host?: never; id?: never; ignoreRules?: never; indexing?: never; installTool?: never; items?: never; key?: never; kind?: never; label?: never; language?: never; level?: never; line?: never; lineEnding?: never; list?: never; message?: never; modified?: never; moves?: never; name?: never; oomConfigPath?: never; oomMessage?: never; path?: never; paths?: never; prompt?: never; readOnly?: never; remember?: never; removed?: never; request?: never; root?: never; run?: never; scan?: never; selection?: never; server?: never; session?: never; source?: never; status?: never; symbols?: never; takeFocus?: never; takenOver?: never; terminal?: never; title?: never; trusted?: never; uiMode?: never; update?: never; uri?: never; vcs?: never; version?: never; workspaceEdit?: never } | 
+/**  The running Unity Editor's com.unity.pipeline service changed state. */
+({ type: "unityPipeline"; state: UnityPipelineState }) & { actions?: never; baseVersion?: never; body?: never; byAgent?: never; cancellable?: never; cancelled?: never; changes?: never; code?: never; created?: never; deleted?: never; dest?: never; dirs?: never; dirty?: never; doc?: never; done?: never; encoding?: never; error?: never; event?: never; files?: never; fraction?: never; hasBom?: never; host?: never; id?: never; ignoreRules?: never; indexing?: never; installTool?: never; items?: never; key?: never; kind?: never; label?: never; language?: never; level?: never; line?: never; lineEnding?: never; list?: never; message?: never; modified?: never; moves?: never; name?: never; oomConfigPath?: never; oomMessage?: never; path?: never; paths?: never; prompt?: never; readOnly?: never; remember?: never; removed?: never; request?: never; root?: never; run?: never; scan?: never; selection?: never; server?: never; session?: never; source?: never; status?: never; symbols?: never; takeFocus?: never; takenOver?: never; terminal?: never; title?: never; trusted?: never; uiMode?: never; update?: never; uri?: never; vcs?: never; version?: never; workspaceEdit?: never } | 
 /**  Files or directories changed on disk (after debouncing, ignore rules applied). */
 ({ type: "fsChanged"; created: IpcPath[]; modified: IpcPath[]; removed: IpcPath[]; 
 /**  Subtrees whose ignore rules changed, after the matchers were rebuilt. */
@@ -20935,6 +21041,8 @@ export type SyncProgress = {
 	message: string,
 	/**  0..1, or `None` when indeterminate. */
 	fraction: number | null,
+	/**  One line of the build tool's output; `message` and `fraction` then carry nothing. */
+	line: string | null,
 };
 
 export type SyncStatus = "localOnly" | "remoteOnly" | "localNewer" | "remoteNewer" | 
@@ -21273,12 +21381,41 @@ export type TextEdit = {
 	new_text: string,
 };
 
-/**  `{"id", "name", "kind", "tokens": {"--bg-app": "#002b36", ...}}`. */
+/**  A theme's background image; a value left out keeps the IDE's default. */
+export type ThemeBackgroundImage = {
+	/**  Relative to the package in the theme file; the resolved absolute path once loaded. */
+	path: string,
+	/**  Percent, 0–100. */
+	opacity?: number | null,
+	/**  `scale` | `plain` | `tile`. */
+	fill?: string | null,
+	/**  `center`, `top-left`, `top`, `top-right`, `left`, `right`, `bottom-left`, `bottom`, `bottom-right`. */
+	anchor?: string | null,
+};
+
+/**  `{"id", "name", "kind", "tokens": {"--bg-app": "#002b36", ...}, "glass"?: {...}, "backgroundImage"?: {...}}`. */
 export type ThemeDef = {
 	id: string,
 	name: string,
 	kind: ThemeKind,
 	tokens: { [key in string]: string },
+	/**  Appearance › Glass while the theme is selected and the user keeps the theme's glass. */
+	glass?: ThemeGlass | null,
+	/**  An image of the package shown while the theme is selected and the user has none of their own. */
+	backgroundImage?: ThemeBackgroundImage | null,
+};
+
+/**  A theme's glass defaults; a value left out keeps the IDE's default. */
+export type ThemeGlass = {
+	enabled?: boolean,
+	/**  Percent, 0–100 (100 is opaque). */
+	uiSolidity?: number | null,
+	/**  Percent, 0–100 (100 is opaque). */
+	popupSolidity?: number | null,
+	/**  Pixels, 0–40. */
+	blur?: number | null,
+	/**  Percent, 100–300. */
+	saturation?: number | null,
 };
 
 export type ThemeKind = "dark" | "light";
@@ -21835,9 +21972,43 @@ export type UnfetchedBranch = {
 	advertisedCommit: string,
 };
 
+export type UnityAssembly = {
+	name: string,
+	rootNamespace: string | null,
+	path: string,
+	guid: string | null,
+	references: UnityAssemblyReference[],
+	includePlatforms: string[],
+	excludePlatforms: string[],
+	autoReferenced: boolean,
+};
+
+/**  A `.asmref` file, which places its folder's scripts in the assembly it references. */
+export type UnityAssemblyRef = {
+	path: string,
+	guid: string | null,
+	reference: UnityAssemblyReference,
+};
+
+export type UnityAssemblyReference = {
+	/**  The value as written in the `.asmdef` or `.asmref`: a name or `GUID:<32 hex>`. */
+	reference: string,
+	kind: UnityReferenceKind,
+	/**  Whether a matching `.asmdef` or `.asmref` was found in the project. */
+	resolved: boolean,
+	/**  Root-relative path of the resolved file, with `/` separators. */
+	path: string | null,
+	/**  Assembly name of the resolved target (through a `.asmref`, its referenced assembly). */
+	assembly: string | null,
+	/**  GUID from the resolved file's `.meta`, when it has one. */
+	guid: string | null,
+};
+
 export type UnityCommand = 
 /**  Imports changed files, whatever Unity's Auto Refresh preference says. */
 "refresh" | "play" | "stop" | "pause" | "unpause" | "step";
+
+export type UnityDiagnostic = { kind: "missingMeta"; path: string } | { kind: "invalidMeta"; path: string; message: string } | { kind: "invalidDefinition"; path: string; message: string } | { kind: "unresolvedReference"; path: string; reference: string } | { kind: "duplicateAssemblyName"; name: string; paths: string[] };
 
 /**  The connection to the Unity Editor that has the project open (its OpenIDEA package answers). */
 export type UnityEditorState = 
@@ -21858,12 +22029,55 @@ export type UnityPackage =
 /**  The manifest is missing or invalid. */
 "unreadable";
 
+export type UnityPackageSource = 
+/**  `Packages/packages-lock.json`, the resolved dependency graph Unity wrote. */
+"lockfile" | 
+/**  `Packages/manifest.json`, used when the lock file is absent or unreadable. */
+"manifest";
+
+/**  The running Unity Editor's com.unity.pipeline service for the project. */
+export type UnityPipelineState = 
+/**  No pipeline service answers for this project. */
+{ kind: "notConnected" } | 
+/**  The service answered before and is restarting or reloading the domain. */
+{ kind: "reconnecting" } | { kind: "connected"; playMode: UnityPlayMode; compiling: boolean; 
+/**  Unity is reloading the editor domain after compiling or entering Play mode. */
+domainReload: boolean };
+
+/**  Unity Editor play mode, as the pipeline service reports it. */
+export type UnityPlayMode = "stopped" | "playing" | "paused";
+
 export type UnityProjectInfo = {
 	editorVersion: string | null,
 	/**  File names relative to the Unity root, in stable order. */
 	solutions: string[],
 	projects: string[],
 	package: UnityPackage,
+};
+
+export type UnityProjectModel = {
+	editorVersion: string | null,
+	packageSource: UnityPackageSource | null,
+	packages: UnityResolvedPackage[],
+	assemblies: UnityAssembly[],
+	asmrefs: UnityAssemblyRef[],
+	diagnostics: UnityDiagnostic[],
+};
+
+/**  The outcome of a Recompile Scripts command sent through the pipeline service. */
+export type UnityRecompileResult = { kind: "completed" } | { kind: "upToDate" } | { kind: "failed"; 
+/**  Number of compiler errors Unity reported. */
+errors: number };
+
+export type UnityReferenceKind = "guid" | "name";
+
+export type UnityResolvedPackage = {
+	name: string,
+	version: string,
+	/**  Lock-file source (`registry`, `git`, `embedded`, `builtin`, ...), when known. */
+	source: string | null,
+	/**  Lock-file dependency depth, when known. */
+	depth: number | null,
 };
 
 export type UnitySettings = {
