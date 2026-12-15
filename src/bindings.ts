@@ -4202,6 +4202,14 @@ export type AgentCost = {
 	currency: string,
 };
 
+export type AgentDiffPreview = {
+	/**  Unified hunks from this call, independent of subsequent edits. */
+	patch: string,
+	/**  Fragment comparisons have no reliable file coordinates. */
+	numbered: boolean,
+	truncated: boolean,
+};
+
 /**  One item of a task's conversation. */
 export type AgentEntry = { type: "user"; text: string; 
 /**  Names of the files and images sent with it. */
@@ -6162,6 +6170,7 @@ export type AgentToolDiff = {
 	path: IpcPath,
 	added: number,
 	removed: number,
+	preview?: AgentDiffPreview | null,
 };
 
 export type AgentToolStatus = "pending" | "running" | "completed" | "failed";
@@ -11924,6 +11933,8 @@ export type GitSettings = {
 	 */
 	inlineBlameClickable?: boolean,
 	showBranchInProjectView?: boolean,
+	/**  Also show incoming/outgoing commit counts and the working-tree marker beside the branch. */
+	showSyncDetailsInProjectView?: boolean,
 	/**  Branch operations from the branches popup act on every repository of the project. */
 	syncBranchOperations?: boolean,
 	/**  Path to the git executable; empty = auto-detect. */
