@@ -933,8 +933,8 @@ export const commands = {
 	docFlutterOutline: (doc: DocId) => typedError<OutlineItem[] | null, IdeError>(__TAURI_INVOKE("doc_flutter_outline", { doc })),
 	docFolding: (doc: DocId) => typedError<FoldRange[], IdeError>(__TAURI_INVOKE("doc_folding", { doc })),
 	/**
-	 *  Tree-sitter highlighting for languages the UI has no CodeMirror mode for;
-	 *  empty when the grammar has no highlights query or the document is large.
+	 *  Tree-sitter/built-in highlighting for languages the UI has no CodeMirror
+	 *  mode for (or supplements); empty without a query/parser or on large documents.
 	 */
 	docHighlights: (doc: DocId) => typedError<SyntaxHighlights, IdeError>(__TAURI_INVOKE("doc_highlights", { doc })),
 	/**
@@ -15580,7 +15580,16 @@ export type McpUiRequest = { type: "confirm"; client: string; tool: string; subj
  *  The project is served without a window: the request shows in another project's window,
  *  which names it and keeps the keyboard focus where it is.
  */
-background?: boolean } | { type: "openFile"; path: IpcPath; line: number | null; column: number | null } | { type: "agentRun"; name: string; command: string; cwd: IpcPath; env: { [key in string]: string }; target: McpAgentRunTarget } | { type: "runConfiguration"; config: unknown } | 
+background?: boolean } | { type: "openFile"; path: IpcPath; line: number | null; column: number | null; 
+/**
+ *  1-based end of the range to select, exclusive; the window and the host may be of
+ *  different builds in remote development, so the newer fields default.
+ */
+endLine?: number | null; endColumn?: number | null; 
+/**  `None` preserves agent focus and otherwise focuses the editor. */
+focus?: boolean | null; 
+/**  `None` opens a regular tab. */
+preview?: boolean | null } | { type: "agentRun"; name: string; command: string; cwd: IpcPath; env: { [key in string]: string }; target: McpAgentRunTarget } | { type: "runConfiguration"; config: unknown } | 
 /**  Start a run configuration in Debug mode as the IDE's Debug action would. */
 { type: "debugConfiguration"; config: unknown } | 
 /**
