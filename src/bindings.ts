@@ -3111,10 +3111,28 @@ export const commands = {
 	/**  Settings › Toolchains: toolchains for the MinGW / MSYS2 and Visual Studio installs found (Windows). */
 	toolchainsDetect: () => typedError<Toolchain[], IdeError>(__TAURI_INVOKE("toolchains_detect")),
 	/**
+	 *  Downloads the newer version of the tool `name`, without installing it: it is installed the
+	 *  next time the IDE starts ([`tools_install_downloaded_updates`]), or by the next install.
+	 *  `None` when up to date or installed without a release archive. Cancel with `cancel_request(request)`.
+	 */
+	toolsDownloadUpdate: (name: string, request: RequestId, onEvent: Channel<InstallEvent>) => typedError<{
+	name: string,
+	/**  The installed version. */
+	current: string,
+	/**  The version installing the tool again would get. */
+	latest: string,
+} | null, IdeError>(__TAURI_INVOKE("tools_download_update", { name, request, onEvent })),
+	/**
 	 *  Installs (or reinstalls) a tool into `<app-data>/tools`, streaming output through
 	 *  `on_event`. Cancel with `cancel_request(request)`.
 	 */
 	toolsInstall: (name: string, request: RequestId, onEvent: Channel<InstallEvent>) => typedError<ToolInfo, IdeError>(__TAURI_INVOKE("tools_install", { name, request, onEvent })),
+	/**
+	 *  Installs the updates downloaded ahead, once per start of the IDE (the first window to ask;
+	 *  later calls install nothing). Returns the updates installed; one that fails is reported
+	 *  through `on_event` and left out. Cancel with `cancel_request(request)`.
+	 */
+	toolsInstallDownloadedUpdates: (request: RequestId, onEvent: Channel<InstallEvent>) => typedError<ToolUpdate[], IdeError>(__TAURI_INVOKE("tools_install_downloaded_updates", { request, onEvent })),
 	/**  Status of every known language server / debug adapter and the languages using it. */
 	toolsList: () => typedError<ToolInfo[], IdeError>(__TAURI_INVOKE("tools_list")),
 	/**  Removes a tool the IDE installed. */
@@ -3366,6 +3384,11 @@ export const commands = {
 	branch: string | null,
 	commit: string,
 } | null, IdeError>(__TAURI_INVOKE("vcs_rebase_with_editor", { repo, operation, request, onOutput, onEdit, expectedRebase })),
+	/**
+	 *  Retry for unavailable repositories: drops the linked worktrees Git removed while the project
+	 *  knew them; a repository that is only unreachable stays and comes back by itself.
+	 */
+	vcsRefreshRoots: () => typedError<null, IdeError>(__TAURI_INVOKE("vcs_refresh_roots")),
 	vcsRemote: (repo: string | null, request: RequestId, op: RemoteOp, onOutput: Channel<string>, shelfBatch: string | null) => typedError<PushReport | FetchReport | UpdateReport | null, IdeError>(__TAURI_INVOKE("vcs_remote", { repo, request, op, onOutput, shelfBatch })),
 	vcsRemotes: (repo: string | null) => typedError<Remote[], IdeError>(__TAURI_INVOKE("vcs_remotes", { repo })),
 	vcsRemoveWorktree: (repo: string | null, path: string, force: boolean) => typedError<null, IdeError>(__TAURI_INVOKE("vcs_remove_worktree", { repo, path, force })),
@@ -21549,6 +21572,13 @@ export type ToolDownloadSettings = {
 	configuredRegistriesOnly?: boolean,
 	/**  The managed Vue Language Server release. Empty selects it from the project's Vue dependency. */
 	vueLanguageServerVersion?: string,
+	/**
+	 *  System Settings › Updates: look for newer versions of the language servers and debuggers
+	 *  the IDE installed, once a day.
+	 */
+	autoCheckUpdates?: boolean,
+	/**  Download release archives for installation at the next startup. npm updates stay manual. */
+	autoDownloadUpdates?: boolean,
 };
 
 export type ToolHotspot = ToolHotspot_Serialize | ToolHotspot_Deserialize;
