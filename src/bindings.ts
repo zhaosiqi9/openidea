@@ -1713,8 +1713,8 @@ export const commands = {
 } | null, IdeError>(__TAURI_INVOKE("maven_goto_declaration", { pom, pos })),
 	/**
 	 *  Settings › Build Tools › Maven: the local repository the field's placeholder shows —
-	 *  the `<localRepository>` of the user settings file (the configured one, else
-	 *  `~/.m2/settings.xml`), then of the Maven home's global `conf/settings.xml`, then
+	 *  the `<localRepository>` of the user settings file (the configured one, else the one `-s` in
+	 *  `.mvn/maven.config` names, else `~/.m2/settings.xml`), then of the Maven home's global `conf/settings.xml`, then
 	 *  `~/.m2/repository`. Reads files only; `home` may name `bin` or the `mvn` executable.
 	 */
 	mavenLocalRepository: (home: string | null, userSettings: string | null) => typedError<string | null, IdeError>(__TAURI_INVOKE("maven_local_repository", { home, userSettings })),
@@ -8236,6 +8236,12 @@ export type Commit_Deserialize = {
 	graphBoundaryParents?: string[],
 	/**  Reachability from HEAD, computed independently of the visible filters. */
 	onCurrentBranch?: boolean | null,
+	/**
+	 *  Local and remote branches whose tip reaches this commit, computed without the visible
+	 *  filters. The graph colours a commit by the highest-priority branch here, so a stretch two
+	 *  branches share takes the colour of the branch that outranks the other.
+	 */
+	containingBranches?: string[],
 	author: string,
 	email: string,
 	committer?: string,
@@ -8267,6 +8273,12 @@ export type Commit_Serialize = {
 	graphBoundaryParents?: string[],
 	/**  Reachability from HEAD, computed independently of the visible filters. */
 	onCurrentBranch?: boolean | null,
+	/**
+	 *  Local and remote branches whose tip reaches this commit, computed without the visible
+	 *  filters. The graph colours a commit by the highest-priority branch here, so a stretch two
+	 *  branches share takes the colour of the branch that outranks the other.
+	 */
+	containingBranches?: string[],
 	author: string,
 	email: string,
 	committer: string,
