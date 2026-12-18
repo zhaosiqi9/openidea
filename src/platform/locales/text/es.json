@@ -646,6 +646,7 @@
   "Date format": "Formato de fecha",
   "Deactivate": "Desactivar",
   "Debug": "Depurar",
+  "Debug All": "Depurar todo",
   "Debug Configuration": "Configuración de depuración",
   "Debug Context Configuration": "Depurar configuración de contexto",
   "Debug adapter": "Adaptador de depuración",
@@ -6283,6 +6284,7 @@
   "Shows the javap output of the compiled class at the caret": "Muestra la salida de javap de la clase compilada en el cursor",
   "{name} is not compiled yet": "{name} aún no está compilada",
   "{name} changed since it was compiled": "{name} cambió desde que se compiló",
+  "Use small font for labels": "Usar fuente pequeña para las etiquetas",
   "Focus on Subtree": "Enfocar en el subárbol",
   "Reset Focus": "Restablecer enfoque",
   "Focused on {name}": "Enfocado en {name}"
