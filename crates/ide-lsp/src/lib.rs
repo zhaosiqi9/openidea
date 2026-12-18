@@ -46,6 +46,8 @@ mod source_actions;
 mod spring_aop;
 mod spring_beans;
 mod spring_events;
+mod svelte;
+mod svelte_file_moves;
 mod switch_source_header;
 mod tcp;
 mod text;
@@ -560,6 +562,20 @@ fn goto_is_empty(r: &Option<lsp::GotoDefinitionResponse>) -> bool {
         Some(lsp::GotoDefinitionResponse::Scalar(_)) => false,
         Some(lsp::GotoDefinitionResponse::Array(v)) => v.is_empty(),
         Some(lsp::GotoDefinitionResponse::Link(v)) => v.is_empty(),
+    }
+}
+
+/// Whether every target of `r` lies in `uri`, the document asked about. While its semantic
+/// server loads, vtsls answers from a single-file syntax server: a name imported from another
+/// module (`import { getValue } from './lib'`) leads to its own import. Such an answer counts as
+/// incomplete, so it is asked again once loading ends; afterwards a same-file answer is final.
+fn goto_only_in(r: &Option<lsp::GotoDefinitionResponse>, uri: &lsp::Uri) -> bool {
+    let own = |target: &lsp::Uri| target == uri || uri::uri_to_path(target.as_str()) == uri::uri_to_path(uri.as_str());
+    match r {
+        None => false,
+        Some(lsp::GotoDefinitionResponse::Scalar(l)) => own(&l.uri),
+        Some(lsp::GotoDefinitionResponse::Array(v)) => !v.is_empty() && v.iter().all(|l| own(&l.uri)),
+        Some(lsp::GotoDefinitionResponse::Link(v)) => !v.is_empty() && v.iter().all(|l| own(&l.target_uri)),
     }
 }
 
@@ -2251,6 +2267,8 @@ impl LspManager {
                 tracing::debug!("{}: didChange: {e}", server.name);
             }
         }
+        // svelte-language-server reads TypeScript and JavaScript files from disk otherwise.
+        self.notify_svelte_ts_or_js(&d.language, &d.canonical, Some(text.as_str()));
         let compose_changed = if d.language.as_str() == "yaml" && !compose::is_named_compose_file(&d.path) {
             let now = compose::is_compose_content(text.as_str());
             let changed = std::mem::replace(&mut d.compose_detected, now) != now;
@@ -2410,6 +2428,8 @@ impl LspManager {
             self.served.lock().remove(&d.path);
             self.revision_versions.lock().remove(&d.path);
             self.clear_asmdef_diagnostics(&d.path);
+            // Unsaved text it was sent goes with the file's last document: it reads the file again.
+            self.notify_svelte_ts_or_js(&d.language, &d.canonical, None);
         }
         for a in &d.servers {
             self.forget_pulled(&a.server, &d.path, a.server.running().as_ref());
@@ -3287,7 +3307,10 @@ impl LspManager {
                     first = locs;
                 }
             }
-            let r = loading::while_loading(&t.server, cancel, loading::LOADING_WAIT, goto_is_empty, || {
+            let incomplete = |r: &Option<lsp::GotoDefinitionResponse>| {
+                goto_is_empty(r) || (t.server.config.tsserver_project && goto_only_in(r, &snap.uri))
+            };
+            let r = loading::while_loading(&t.server, cancel, loading::LOADING_WAIT, incomplete, || {
                 self.call::<_, Option<lsp::GotoDefinitionResponse>>(
                     t,
                     method,
@@ -4588,6 +4611,7 @@ impl LspManager {
         let targets: Vec<Target> =
             servers.iter().zip(ready).filter_map(|(s, run)| Some(Target::new(s.clone(), run?))).collect();
         let mut out = FileRenameEdits::default();
+        let mut svelte = WorkspaceEdit::default();
         for t in targets {
             let Some(params) = Self::file_op_params(&t, "willRename", &moves) else {
                 if t.server.config.tsserver_project && t.caps().commands().iter().any(|c| c == ts_file_moves::COMMAND) {
@@ -4610,6 +4634,50 @@ impl LspManager {
                         }
                     }
                     drop(opened);
+                } else if t.server.name == svelte_file_moves::SERVER {
+                    out.servers.push(t.server.name.clone());
+                    let opened = self.open_for_file_op(&t, &moves);
+                    for (from, to, _) in &moves {
+                        if cancel.is_cancelled() {
+                            return Err(IdeError::cancelled());
+                        }
+                        let r: IdeResult<Option<lsp::WorkspaceEdit>> = self
+                            .call(
+                                &t,
+                                svelte_file_moves::METHOD,
+                                svelte_file_moves::request(from, to),
+                                Some(&cancel),
+                                LONG_TIMEOUT,
+                            )
+                            .await;
+                        // VS Code asks after the move; here the edits join the move's preview and
+                        // undo, so the request comes first. The server takes it for the move
+                        // itself: its project then holds the file at `to`, read before anything is
+                        // there. Asking for the way back restores its project, whether the move is
+                        // made or not; the documents it dropped are sent again.
+                        let back: IdeResult<Value> = self
+                            .call(
+                                &t,
+                                svelte_file_moves::METHOD,
+                                svelte_file_moves::request(to, from),
+                                None,
+                                LONG_TIMEOUT,
+                            )
+                            .await;
+                        if let Err(e) = back {
+                            tracing::debug!("{}: {}: {e:?}", t.server.name, svelte_file_moves::METHOD);
+                        }
+                        self.reopen_svelte_documents(&t, from);
+                        match r {
+                            Ok(Some(edit)) => {
+                                svelte.files.extend(convert::workspace_edit(&self.conv(t.enc()), edit).files)
+                            }
+                            Ok(None) => {}
+                            Err(e) if e.kind == ErrorKind::Cancelled && cancel.is_cancelled() => return Err(e),
+                            Err(e) => out.errors.push(e.message),
+                        }
+                    }
+                    drop(opened);
                 }
                 continue;
             };
@@ -4625,6 +4693,8 @@ impl LspManager {
                 Err(e) => out.errors.push(e.message),
             }
         }
+        // After the others: what they already update is left out.
+        svelte_file_moves::merge(&mut out.edit, svelte, &moves);
         Ok(out)
     }
 
