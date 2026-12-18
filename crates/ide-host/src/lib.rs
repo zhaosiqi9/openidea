@@ -680,7 +680,6 @@ impl Host {
         if let Some(watch) = &project.tsc_watch {
             watch.stop();
         }
-        project.documents.clear_workspace_edit_history();
         project.flutter.stop();
         project.devtools.stop();
         project.widget_preview.stop();
@@ -786,6 +785,7 @@ impl Host {
                 std::thread::spawn(move || {
                     #[cfg(windows)]
                     project.stop_language_server_watches();
+                    project.documents.clear_workspace_edit_history();
                     drop(project);
                 })
             });
@@ -1163,6 +1163,11 @@ impl Host {
             Err(ide_core::IdeError::unavailable("Git integration is disabled in Settings › Version Control › Git"))
         }
     }
+}
+
+/// Where language servers' stderr is saved: `<dir>/<server>.log`.
+pub fn set_language_server_log_dir(dir: std::path::PathBuf) {
+    ide_lsp::set_server_log_dir(dir);
 }
 
 #[cfg(test)]

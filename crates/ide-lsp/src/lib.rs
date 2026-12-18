@@ -42,11 +42,13 @@ mod razor;
 mod roslyn;
 mod scope;
 mod server;
+mod server_log;
 mod source_actions;
 mod spring_aop;
 mod spring_beans;
 mod spring_events;
 mod svelte;
+mod svelte_component_refs;
 mod svelte_file_moves;
 mod switch_source_header;
 mod tcp;
@@ -79,6 +81,7 @@ pub use message_requests::answer as answer_message_request;
 pub use notebook::{NotebookCell, NotebookCellDoc, NotebookCellText, cell_uri};
 pub use plugin_requests::plugin_method_allowed;
 pub use scope::{CandidateFiles, CandidateFn, CandidateQuery, MAX_CANDIDATES};
+pub use server_log::set_server_log_dir;
 pub use uri::{path_to_uri_string, uri_target, uri_to_path};
 
 use caps::{ServerCaps, SyncKind};
@@ -1606,11 +1609,17 @@ impl LspManager {
             if !me.execution_allowed.load(Ordering::Acquire) || launch_cancel.is_cancelled() {
                 return Err(LaunchError::Config("Project is in Restricted Mode".into()));
             }
+            let log = server_log::ServerLog::open(&cfg.name, &root);
             me.launcher.launch_resolved(
                 &cfg,
                 &root,
                 handler,
-                Box::new(move |line| tail.push_stderr(generation, line)),
+                Box::new(move |line| {
+                    if let Some(log) = &log {
+                        log.line(&line);
+                    }
+                    tail.push_stderr(generation, line)
+                }),
                 &launch_cancel,
             )
         })
@@ -4109,15 +4118,16 @@ impl LspManager {
     /// Where other files import `doc`'s file (VS Code's Find File References): tsserver's
     /// `fileReferences` through vtsls' `typescript.tsserverRequest`, which also answers for a
     /// `.vue` component with the Vue TypeScript plugin (vtsls' own command refuses non-TS
-    /// documents). Unavailable when no TypeScript server serves the document.
+    /// documents). A Svelte component's usages come from svelte-language-server instead
+    /// ([`Self::svelte_component_references`]). Unavailable when neither server serves the document.
     pub async fn file_references(&self, doc: DocId, cancel: CancellationToken) -> IdeResult<Vec<Location>> {
         let snap = self.snapshot(doc)?;
-        let targets =
-            self.ready_targets(&snap.servers, |c| c.commands().iter().any(|c| c == ts_file_moves::COMMAND)).await;
-        let t = targets
-            .iter()
-            .find(|t| t.server.config.tsserver_project)
-            .ok_or_else(|| IdeError::unavailable("No language server finds file references"))?;
+        // Only the TypeScript servers are waited for, not every server of the document (linters).
+        let ts: Vec<_> = snap.servers.iter().filter(|s| s.config.tsserver_project).cloned().collect();
+        let targets = self.ready_targets(&ts, |c| c.commands().iter().any(|c| c == ts_file_moves::COMMAND)).await;
+        let Some(t) = targets.first() else {
+            return self.svelte_component_references(&snap, &cancel).await;
+        };
         let params = json!({
             "command": ts_file_moves::COMMAND,
             "arguments": ["fileReferences", { "file": snap.path }],
