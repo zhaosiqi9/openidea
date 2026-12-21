@@ -114,8 +114,11 @@ export const commands = {
 	 *  executable used for sign-in. Probes each install's `--version`.
 	 */
 	agentExecutables: (id: string) => typedError<AgentExecutables, IdeError>(__TAURI_INVOKE("agent_executables", { id })),
-	/**  Sessions of the project on this machine that no task holds yet, newest first. */
-	agentExternalSessions: () => typedError<ExternalSession[], IdeError>(__TAURI_INVOKE("agent_external_sessions")),
+	/**
+	 *  Sessions on this machine that no task holds yet, newest first: those of the open project
+	 *  (`SessionScope::Project`) or every project (`SessionScope::All`).
+	 */
+	agentExternalSessions: (scope: SessionScope) => typedError<ExternalSession[], IdeError>(__TAURI_INVOKE("agent_external_sessions", { scope })),
 	/**  Copies the task's conversation into a new task, up to its first `turns` turns (all when `None`). */
 	agentFork: (task: string, turns: number | null) => typedError<AgentTask_Serialize, IdeError>(__TAURI_INVOKE("agent_fork", { task, turns })),
 	/**
@@ -371,6 +374,8 @@ export const commands = {
 	 *  updated list. `SKILL.md` files are never touched; the default `auto` removes the entry.
 	 */
 	agentSkillsSetMode: (name: string, scope: McpScope, mode: AgentSkillMode) => typedError<AgentSkillState_Serialize[], IdeError>(__TAURI_INVOKE("agent_skills_set_mode", { name, scope, mode })),
+	/**  Stages client-uploaded attachment bytes into a read-only folder on the project host. */
+	agentStageAttachment: (task: string | null, name: string, dataBase64: string) => typedError<AgentStagedAttachment, IdeError>(__TAURI_INVOKE("agent_stage_attachment", { task, name, dataBase64 })),
 	/**  Stops one of the task's background tasks. */
 	agentStopBackground: (task: string, background: string) => typedError<null, IdeError>(__TAURI_INVOKE("agent_stop_background", { task, background })),
 	/**
@@ -1966,6 +1971,8 @@ export const commands = {
 	 *  no project or content root has it.
 	 */
 	navResolveModule: (name: string, from: IpcPath) => typedError<string | null, IdeError>(__TAURI_INVOKE("nav_resolve_module", { name, from })),
+	/**  Every Express / Fastify / NestJS / Koa / Hono route source of the project, for the request-path index. */
+	nodeRouteSources: () => typedError<RouteSource[], IdeError>(__TAURI_INVOKE("node_route_sources")),
 	notebookCellDocs: (id: string) => typedError<NotebookCellDoc[], IdeError>(__TAURI_INVOKE("notebook_cell_docs", { id })),
 	notebookClose: (id: string) => typedError<null, IdeError>(__TAURI_INVOKE("notebook_close", { id })),
 	/**
@@ -4324,6 +4331,10 @@ export type AgentCapabilities_Deserialize = {
 	contextUsage?: boolean,
 	/**  The live session can report account usage without sending a prompt. */
 	usageLimits?: boolean,
+	/**  Audio in messages (`promptCapabilities.audio`). */
+	audio?: boolean,
+	/**  Native document attachments (e.g. PDF document blocks or document blobs). */
+	documents?: boolean,
 };
 
 /**
@@ -4345,6 +4356,10 @@ export type AgentCapabilities_Serialize = {
 	contextUsage: boolean,
 	/**  The live session can report account usage without sending a prompt. */
 	usageLimits?: boolean,
+	/**  Audio in messages (`promptCapabilities.audio`). */
+	audio?: boolean,
+	/**  Native document attachments (e.g. PDF document blocks or document blobs). */
+	documents?: boolean,
 };
 
 /**
@@ -6182,6 +6197,14 @@ export type AgentSource = { kind: "builtin" } |
 { kind: "registry"; version: string; 
 /**  A newer version the registry offers. */
 update: string | null };
+
+/**  A file staged as a read-only copy in the task's host attachment directory. */
+export type AgentStagedAttachment = {
+	path: IpcPath,
+	name: string,
+	size: number,
+	mimeType: string | null,
+};
 
 export type AgentStatus = 
 /**  Creating the worktree / starting the agent. */
@@ -11910,8 +11933,9 @@ export type ExternalSession = {
 	/**  When the session started, when the transcript names it; else unknown. */
 	createdMs: number | null,
 	/**
-	 *  Another live process (VS Code, a terminal Copilot CLI) has it open: importing would let two
-	 *  apps write the same session, so forking a copy is the safe choice.
+	 *  Another live process (VS Code, a terminal Copilot CLI, a running Codex or Jcode) has it
+	 *  open: importing would let two apps write the same session, so forking a copy is the safe
+	 *  choice.
 	 */
 	inUse: boolean,
 	/**
@@ -20500,6 +20524,13 @@ export type SessionSchedule_Serialize = {
 	runs: number,
 	createdMs: number | null,
 };
+
+/**  Which sessions to list: those of the open project, or every session on the machine. */
+export type SessionScope = 
+/**  Sessions that ran in the project (or a folder below it), the default. */
+"project" | 
+/**  Every session on this machine, whatever project it belongs to. */
+"all";
 
 export type Settings = Settings_Serialize | Settings_Deserialize;
 
