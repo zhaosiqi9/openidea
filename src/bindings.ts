@@ -9745,6 +9745,8 @@ export type CustomFileType = {
 /**  A named profile made with Copy. */
 export type CustomInspectionProfile = {
 	name?: string,
+	/**  Free-text description shown in Settings › Editor › Inspections. */
+	description?: string,
 	overrides?: { [key in string]: InspectionOverride },
 };
 
@@ -10507,16 +10509,22 @@ export type DbTableDetails = {
 	checks?: DbCheckInfo[],
 	/**  The role owning the table (PostgreSQL); `None` where the schema owns its tables. */
 	owner?: string | null,
-	/**  The table's tablespace, the database's default one when it names none (PostgreSQL). */
+	/**
+	 *  The table's tablespace. When it names none: the database's default one (PostgreSQL), or
+	 *  empty (MySQL).
+	 */
 	tablespace?: string | null,
 	/**
-	 *  The table access method (PostgreSQL's `heap`, …); `None` for a partitioned table, and on
-	 *  the engines without one.
+	 *  The table access method (PostgreSQL's `heap`, …) or storage engine (MySQL's `InnoDB`, …);
+	 *  `None` for PostgreSQL's partitioned tables, and on the engines without one.
 	 */
 	accessMethod?: string | null,
+	/**  The storage engines the server offers for a table (MySQL). */
+	engines?: string[] | null,
 	/**
 	 *  The storage parameters set on the table, as `(name, value)`: PostgreSQL's reloptions,
-	 *  its TOAST table's prefixed `toast.`. `None` on the engines without any.
+	 *  its TOAST table's prefixed `toast.`; MySQL's row format and create options. `None` on the
+	 *  engines without any.
 	 */
 	storageOptions?: ([string, string])[] | null,
 	/**  The partition key (`RANGE (created)`); `None` when the table isn't partitioned. */
@@ -14991,6 +14999,10 @@ export type InspectionSettings = {
 	default?: { [key in string]: InspectionOverride },
 	/**  The `Project Default` profile (stored with the project). */
 	project?: { [key in string]: InspectionOverride },
+	/**  Description of the `Default` profile. */
+	defaultDescription?: string,
+	/**  Description of the `Project Default` profile. */
+	projectDescription?: string,
 	/**  Profiles copied at IDE level (global settings), by key. */
 	ideProfiles?: { [key in string]: CustomInspectionProfile },
 	/**  Profiles copied at project level (project settings), by key. */
@@ -19081,6 +19093,12 @@ export type PomCompletionOption = {
 	/**  The text the completion inserts (`org.example.lib`, `example-lib`, `1.2.0`). */
 	label: string,
 	detail: string | null,
+	/**  Owning `<groupId>` when completing `<artifactId>`, for backfilling a missing or empty sibling. */
+	groupId?: string | null,
+	/**  Suggested `<version>` when completing `<artifactId>`, for backfilling a missing or empty sibling. */
+	version?: string | null,
+	/**  Whether `<dependencyManagement>` already manages this coordinate's version. */
+	managed?: boolean,
 };
 
 /**
