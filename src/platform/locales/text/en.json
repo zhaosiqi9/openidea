@@ -6260,6 +6260,7 @@
   "Show Code Vision": "Show Code Vision",
   "Show Color Picker": "Show Color Picker",
   "Show Container Processes": "Show Container Processes",
+  "Show Context Menu": "Show Context Menu",
   "Show Current Revision": "Show Current Revision",
   "Show Details": "Show Details",
   "Show Diagram": "Show Diagram",
@@ -7849,6 +7850,7 @@
   "src:com.acme..* and test:com.acme..* match packages in source and test roots; .. is any packages. $Name refers to another scope.": "src:com.acme..* and test:com.acme..* match packages in source and test roots; .. is any packages. $Name refers to another scope.",
   "fillfactor=70, autovacuum_enabled=false": "fillfactor=70, autovacuum_enabled=false",
   "key_block_size=8, stats_persistent=1": "key_block_size=8, stats_persistent=1",
+  "pctfree=10, initrans=2": "pctfree=10, initrans=2",
   "flutter --version did not answer in {root}.": "flutter --version did not answer in {root}.",
   "flutter on PATH": "flutter on PATH",
   "flutter was not found on PATH.": "flutter was not found on PATH.",
@@ -9215,5 +9217,12 @@
   "A class named {name} already exists and is not a unittest.TestCase": "A class named {name} already exists and is not a unittest.TestCase",
   "A generated constructor may take this attribute as an argument": "A generated constructor may take this attribute as an argument",
   "Transform explicit iterations with 'yield' into 'yield from' expressions": "Transform explicit iterations with 'yield' into 'yield from' expressions",
-  "pytest": "pytest"
+  "pytest": "pytest",
+  "Streaming": "Streaming",
+  "Stopped": "Stopped",
+  "Incomplete": "Incomplete",
+  "Receiving binary response": "Receiving binary response",
+  "Copy string literal content to clipboard": "Copy string literal content to clipboard",
+  "file mask applied to results only": "file mask applied to results only",
+  "Convert triple-quoted string to single-quoted string": "Convert triple-quoted string to single-quoted string"
 }
