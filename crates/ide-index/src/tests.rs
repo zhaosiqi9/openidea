@@ -414,6 +414,70 @@ fn recent_files_keep_files_outside_the_project() {
     assert_eq!(idx.recent_files(), vec![app]);
 }
 
+/// Writes `text` with a set modification time, so two files can match in size and time.
+pub(crate) fn write_at(path: &Path, text: &str, modified: std::time::SystemTime) {
+    std::fs::write(path, text).unwrap();
+    std::fs::File::options().write(true).open(path).unwrap().set_modified(modified).unwrap();
+}
+
+/// The names of the symbols indexed for `path`.
+pub(crate) fn symbol_names(data: &crate::data::IndexData, path: &Path) -> Vec<String> {
+    data.get(path).map_or_else(Vec::new, |e| data.symbols_of(e).map(|s| s.name.to_owned()).collect())
+}
+
+/// A file whose name is not UTF-8 and one really named with U+FFFD, which both are shown as,
+/// of equal size and time. Only the first line can tell the language of an unreadable name.
+#[cfg(target_os = "linux")]
+fn unreadable_twins() -> (Fixture, PathBuf, PathBuf) {
+    use std::os::unix::ffi::OsStrExt;
+    let fx = Fixture::new(&[]);
+    let unreadable = fx.root.join(OsStr::from_bytes(b"bad-\xff.py"));
+    let readable = fx.root.join("bad-\u{fffd}.py");
+    let time = std::time::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    write_at(&unreadable, "#!/usr/bin/env python3\ndef lossy(): pass\n", time);
+    write_at(&readable, "#!/usr/bin/env python3\ndef plain(): pass\n", time);
+    (fx, unreadable, readable)
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn unreadable_twins_keep_their_own_symbols_across_starts() {
+    let (fx, unreadable, readable) = unreadable_twins();
+    for start in ["first", "second", "database only"] {
+        if start == "database only" {
+            std::fs::remove_file(fx.cache.join("index.snapshot")).unwrap();
+        }
+        let idx = fx.open();
+        let data = idx.shared.data.read();
+        assert_eq!(symbol_names(&data, &unreadable), ["lossy"], "{start} start");
+        assert_eq!(symbol_names(&data, &readable), ["plain"], "{start} start");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn deleting_an_unreadable_twin_keeps_the_other_files_record() {
+    let (fx, unreadable, _) = unreadable_twins();
+    let idx = fx.open();
+    std::fs::remove_file(&unreadable).unwrap();
+    idx.update(&[], &[unreadable]);
+    assert!(idx.wait_idle(WAIT));
+    let records = idx.shared.store.as_ref().unwrap().load().unwrap();
+    let kept: Vec<_> = records.iter().map(|(key, rec)| (key.as_str(), rec.symbols[0].name.as_str())).collect();
+    assert_eq!(kept, [("bad-\u{fffd}.py", "plain")]);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn recent_files_never_show_an_unreadable_file_as_its_twin() {
+    let (fx, unreadable, _) = unreadable_twins();
+    let idx = fx.open();
+    idx.mark_recent(&unreadable);
+    assert!(idx.wait_idle(WAIT));
+    drop(idx);
+    assert!(fx.open().recent_files().is_empty());
+}
+
 #[test]
 fn persistence_skips_unchanged_files_on_reopen() {
     let fx = sample();
@@ -1871,6 +1935,47 @@ fn replaced_folder_drops_old_files_after_a_warm_start() {
     drop(idx);
     let idx = fx.open();
     assert_replaced_folder_drops_old_files(&fx, &idx);
+}
+
+#[test]
+fn files_below_folders_that_left_are_told_until_the_index_hears_of_it() {
+    let fx = Fixture::new(&[
+        (".gitignore", "*.log\n"),
+        ("a/x.txt", "x"),
+        ("a/deep/y.txt", "y"),
+        ("a/z.log", "z"),
+        ("ab/k.txt", "k"),
+        ("c/w.txt", "w"),
+    ]);
+    let idx = fx.open();
+    let paths = |rel: &[&str]| rel.iter().map(|p| fx.root.join(p)).collect::<Vec<_>>();
+    let below = |folders: &[&str], limit| {
+        idx.files_below(&paths(folders), limit).map(|mut files| {
+            files.sort();
+            files
+        })
+    };
+    std::fs::rename(fx.root.join("a"), fx.root.join("b")).unwrap();
+    assert_eq!(below(&["a"], 2), Some(paths(&["a/deep/y.txt", "a/x.txt"])));
+    assert_eq!(below(&["a"], 1), None, "past the limit");
+    assert_eq!(below(&["a", "a/deep", "a/x.txt", "c"], 9), Some(paths(&["a/deep/y.txt", "a/x.txt", "c/w.txt"])));
+    assert_eq!(below(&["b", "c/w.txt", "nowhere"], 9), Some(Vec::new()));
+    let writing = idx.shared.data.write();
+    assert_eq!(idx.files_below(&paths(&["a"]), 9), None, "the index is busy");
+    drop(writing);
+    idx.update(&paths(&["b"]), &paths(&["a"]));
+    assert!(idx.wait_idle(WAIT));
+    assert_eq!(below(&["a"], 9), Some(Vec::new()));
+}
+
+#[test]
+fn files_below_a_folder_holding_a_content_root_are_told() {
+    let fx = Fixture::new(&[("member/x.txt", "x"), ("other/y.txt", "y")]);
+    let idx = fx.open();
+    let folders = vec![fx.root.join("member"), fx.root.join("other")];
+    idx.set_scope(IndexRoots { include_root: false, folders, ..Default::default() }, Vec::new());
+    assert!(idx.wait_idle(WAIT));
+    assert_eq!(idx.files_below(&[fx.root.join("member")], 9), Some(vec![fx.root.join("member/x.txt")]));
 }
 
 #[test]
