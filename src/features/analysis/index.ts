@@ -23,6 +23,14 @@ import { resetDuplicates, showDuplicatesDiff } from "./duplicates";
 import { DuplicatesHeaderActions, DuplicatesView } from "./DuplicatesView";
 import { pythonInheritanceExtension } from "./inheritanceInspections";
 import { installInspectionProfileSync, installInspectionReports, resetInspection, runInspection } from "./inspect";
+import { pythonMethodFirstArgAssignmentExtension } from "./pythonMethodFirstArgAssignment";
+import { pythonSimplifyBooleanCheckExtension } from "./pythonSimplifyBooleanCheck";
+import { pythonChainedComparisonsExtension } from "./pythonChainedComparisons";
+import { pythonLoopTargetInspectionExtension } from "./pythonLoopTargetInspection";
+import { pythonShadowingExtension } from "./pythonShadowing";
+import { pythonRedundantParenthesesExtension } from "./pythonRedundantParentheses";
+import { pythonSingleQuotedDocstringExtension } from "./pythonSingleQuotedDocstring";
+import { pythonUnnecessaryBackslashExtension } from "./pythonUnnecessaryBackslash";
 import { defaultScope } from "./scope";
 import { InspectionHeaderActions, InspectionView, useInspectionHeaderMenu } from "./InspectionView";
 
@@ -157,6 +165,35 @@ export function activate(): () => void {
         run: () => void showStructuralDialog(true),
       },
     ]),
+    registerEditorContribution({
+      id: "analysis.python-simplify-boolean",
+      extensions: pythonSimplifyBooleanCheckExtension,
+    }),
+    registerEditorContribution({
+      id: "analysis.python-loop-target-inspection",
+      extensions: pythonLoopTargetInspectionExtension,
+    }),
+    registerEditorContribution({
+      id: "analysis.python-single-quoted-docstring",
+      extensions: pythonSingleQuotedDocstringExtension,
+    }),
+    registerEditorContribution({ id: "analysis.python-shadowing", extensions: pythonShadowingExtension }),
+    registerEditorContribution({
+      id: "analysis.python-unnecessary-backslash",
+      extensions: pythonUnnecessaryBackslashExtension,
+    }),
+    registerEditorContribution({
+      id: "analysis.python-method-first-arg-assignment",
+      extensions: pythonMethodFirstArgAssignmentExtension,
+    }),
+    registerEditorContribution({
+      id: "analysis.python-chained-comparisons",
+      extensions: pythonChainedComparisonsExtension,
+    }),
+    registerEditorContribution({
+      id: "analysis.python-redundant-parentheses",
+      extensions: pythonRedundantParenthesesExtension,
+    }),
   ];
   return () => disposers.reverse().forEach((d) => d());
 }
