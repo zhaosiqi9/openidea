@@ -1500,18 +1500,20 @@ fn declaring_pom(
     )))
 }
 
-/// The `.toml` of a version catalog the build imports as `group:artifact:version`, once a
-/// build has downloaded it.
+/// The `.toml` of a version catalog the build in `build_dir` imports as `group:artifact:version`,
+/// once a build has downloaded it.
 #[command(trust = trusted)]
 pub async fn gradle_published_catalog(
     host: &Host,
     window: &str,
     coordinates: String,
+    // Clients before it send none: the window's settings.
+    #[default] build_dir: ide_core::IpcPath,
 ) -> IdeResult<Option<ide_core::IpcPath>> {
     let project = host.project(window)?;
     blocking_value(move || {
-        ide_sdk::libraries::published_version_catalog(&project.root, &project.settings.effective(), &coordinates)
-            .map(Into::into)
+        let scope = workspace::pom_scope(&project, &build_dir);
+        ide_sdk::libraries::published_version_catalog(&scope.root, &scope.settings, &coordinates).map(Into::into)
     })
     .await
 }
@@ -2484,7 +2486,8 @@ fn cmake_plan(
 /// Build › Build Project / Rebuild Project / Build Module (`file`: a file or folder of the
 /// module) / Build Artifacts, streaming the console and messages on `on_event`; cancellable
 /// with `cancel_request(request)`. Diagnostics of `clear` (the files of the previous build)
-/// are cleared first; the new messages are published as `build` diagnostics.
+/// and of earlier builds are cleared first, except in the Maven modules that Build Project leaves
+/// out as unchanged; the new messages are published as `build` diagnostics.
 #[allow(clippy::too_many_arguments)]
 #[command(trust = trusted)]
 pub async fn build_run(
@@ -2495,6 +2498,21 @@ pub async fn build_run(
     cmake: Option<String>,
     request: RequestId,
     clear: Vec<std::path::PathBuf>,
+    on_event: Channel<BuildEvent>,
+) -> IdeResult<BuildResult> {
+    run_menu_build(host, window, kind, file, cmake, request, Some(clear), on_event).await
+}
+
+/// [`build_run`]; without `clear` the earlier diagnostics stay until the next build that clears them.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn run_menu_build(
+    host: &Host,
+    window: &str,
+    kind: BuildKind,
+    file: Option<std::path::PathBuf>,
+    cmake: Option<String>,
+    request: RequestId,
+    clear: Option<Vec<std::path::PathBuf>>,
     on_event: Channel<BuildEvent>,
 ) -> IdeResult<BuildResult> {
     host.require_trust(window)?;
@@ -2508,6 +2526,15 @@ pub async fn build_run(
     let launch_project = project.clone();
     let (service, data_dir, docker_dir) = (host.java_build.clone(), host.local_data_dir.clone(), host.data_dir.clone());
     let result = blocking(move || {
+        let reported = &launch_project.reported_files;
+        let clears = clear.is_some();
+        reported.merge(clear.unwrap_or_default());
+        let clear_except = |unchanged: &HashSet<PathBuf>| {
+            if clears { reported.clear_except(unchanged, compile::DIAGNOSTICS_SOURCE, &sink) } else { Vec::new() }
+        };
+        let clear_all = || {
+            clear_except(&HashSet::new());
+        };
         let single = cmake.is_none() && ide_workspace::workspace::Workspace::load(&root)?.is_none();
         if single && launch_project.build_problems.started(GRADLE_PROBLEMS) {
             let builds = ide_build::reported_gradle_builds(&root, &cache, &settings.languages.java.gradle);
@@ -2534,7 +2561,9 @@ pub async fn build_run(
                     Some(file) => Target::Module(file),
                     None => Target::Project,
                 };
-                if let Some(result) = service_build_result(&service, target, kind, &clear, &sink, &token, &on_event)? {
+                if let Some(result) =
+                    service_build_result(&service, target, kind, &clear_all, &sink, &token, &on_event)?
+                {
                     return Ok(result);
                 }
             }
@@ -2576,14 +2605,13 @@ pub async fn build_run(
                 });
             }
         }
-        for path in clear {
-            sink.emit(IdeEvent::Diagnostics {
-                path: path.into(),
-                source: compile::DIAGNOSTICS_SOURCE.into(),
-                items: Vec::new(),
-            });
+        if !single {
+            clear_all();
         }
         let mut launch_caches = Vec::new();
+        let modified = |file: &Path| std::fs::metadata(file).and_then(|m| m.modified()).ok();
+        // The files of modules left out whose problems stay.
+        let mut kept = Vec::new();
         let _ = on_event.send(BuildEvent::Progress { message: "Preparing build…".into(), fraction: None });
         let plan = if let Some(id) = cmake {
             launch_caches.push(cache.clone());
@@ -2630,15 +2658,18 @@ pub async fn build_run(
         } else {
             let model = with_profiles(load(&root, &cache, &settings), &cache);
             launch_caches.push(cache.clone());
-            match compile::plan(
+            let mut narrowing = compile::Narrowing { cache: &cache, unchanged: HashSet::new() };
+            let plan = compile::plan(
                 &root,
                 &model,
                 kind,
                 file.as_deref(),
                 Some(plan_settings(&root, &settings)),
-                Some(&cache),
+                Some(&mut narrowing),
                 &token,
-            ) {
+            );
+            kept = clear_except(&narrowing.unchanged).into_iter().map(|f| (modified(&f), f)).collect();
+            match plan {
                 Ok(plan) => with_android(
                     prepare_plan(plan, &root, &settings, &docker_dir)?,
                     &launch_project,
@@ -2741,7 +2772,9 @@ pub async fn build_run(
             }
         }
         let result = result?;
-        if result.success && single && kind == BuildKind::Build {
+        // One of them edited meanwhile must not be recorded as built.
+        let recordable = kept.iter().all(|(before, file)| modified(file) == *before);
+        if result.success && single && kind == BuildKind::Build && recordable {
             let model = with_profiles(load(&root, &cache, &settings), &cache);
             compile::record_menu_build(&cache, &root, &model, file.as_deref(), &token);
             // Only a project build covers every changed module; after Build Module the
@@ -2762,6 +2795,9 @@ pub async fn build_run(
             return Ok(result);
         }
         for (path, items) in compile::diagnostics(&result.messages) {
+            // Only Build Project records the inputs these came from.
+            let holds = result.success && file.is_none() && kind == BuildKind::Build;
+            reported.insert(path.clone(), holds);
             sink.emit(IdeEvent::Diagnostics { path: path.into(), source: compile::DIAGNOSTICS_SOURCE.into(), items });
         }
         Ok::<_, IdeError>(result)
@@ -2780,13 +2816,13 @@ pub async fn build_run(
 }
 
 /// A menu build by the IDE's Java build, as the Build window shows it; `None` when Maven builds.
-/// Diagnostics of `clear` are cleared once the service builds; its messages are published.
+/// `clear` clears earlier diagnostics once the service builds; its messages are published.
 #[allow(clippy::too_many_arguments)]
 fn service_build_result(
     service: &super::java::ServiceBuild,
     target: Target,
     kind: BuildKind,
-    clear: &[std::path::PathBuf],
+    clear: &dyn Fn(),
     sink: &ide_core::SharedSink,
     token: &CancellationToken,
     on_event: &Channel<BuildEvent>,
@@ -2801,13 +2837,7 @@ fn service_build_result(
     };
     let built = service.build(target, kind, token, &forward)?;
     let Some(outputs) = built else { return Ok(None) };
-    for path in clear {
-        sink.emit(IdeEvent::Diagnostics {
-            path: path.clone().into(),
-            source: compile::DIAGNOSTICS_SOURCE.into(),
-            items: Vec::new(),
-        });
-    }
+    clear();
     for (path, items) in compile::diagnostics(&outputs.messages) {
         sink.emit(IdeEvent::Diagnostics { path: path.into(), source: compile::DIAGNOSTICS_SOURCE.into(), items });
     }
@@ -2893,7 +2923,18 @@ pub async fn build_compile_file(
     let token = host.begin_project_request(window, request);
     let (service, data_dir) = (host.java_build.clone(), host.local_data_dir.clone());
     let documents = project.documents.clone();
+    let compiled = project.clone();
     let result = blocking(move || {
+        let clear = || {
+            compiled.reported_files.insert(file.clone(), false);
+            for path in clear.iter().chain([&file]) {
+                sink.emit(IdeEvent::Diagnostics {
+                    path: path.clone().into(),
+                    source: compile::DIAGNOSTICS_SOURCE.into(),
+                    items: Vec::new(),
+                });
+            }
+        };
         {
             let model = with_profiles(load(&scope.root, &scope.cache, &scope.settings), &scope.cache);
             if super::java::served_by_service(&scope.root, &model, &scope.settings, &file) {
@@ -2912,13 +2953,7 @@ pub async fn build_compile_file(
                 }
             }
         }
-        for path in clear {
-            sink.emit(IdeEvent::Diagnostics {
-                path: path.into(),
-                source: compile::DIAGNOSTICS_SOURCE.into(),
-                items: Vec::new(),
-            });
-        }
+        clear();
         let plan = plan_compile_file(&scope, &documents, &detected, &file, &token, &|message| {
             let _ = on_event.send(BuildEvent::Progress { message, fraction: None });
         })?;

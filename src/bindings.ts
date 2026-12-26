@@ -680,7 +680,8 @@ export const commands = {
 	 *  Build › Build Project / Rebuild Project / Build Module (`file`: a file or folder of the
 	 *  module) / Build Artifacts, streaming the console and messages on `on_event`; cancellable
 	 *  with `cancel_request(request)`. Diagnostics of `clear` (the files of the previous build)
-	 *  are cleared first; the new messages are published as `build` diagnostics.
+	 *  and of earlier builds are cleared first, except in the Maven modules that Build Project leaves
+	 *  out as unchanged; the new messages are published as `build` diagnostics.
 	 */
 	buildRun: (kind: BuildKind, file: string | null, cmake: string | null, request: RequestId, clear: string[], onEvent: Channel<BuildEvent>) => typedError<BuildResult, IdeError>(__TAURI_INVOKE("build_run", { kind, file, cmake, request, clear, onEvent })),
 	/**
@@ -1426,10 +1427,10 @@ export const commands = {
 	gradleDependencies: (gradlePath: string, configuration: string, offline: boolean, request: RequestId, buildDir: string | null) => typedError<GradleDependency[], IdeError>(__TAURI_INVOKE("gradle_dependencies", { gradlePath, configuration, offline, request, buildDir })),
 	gradleLinkProjects: (paths: string[]) => typedError<BuildModel, IdeError>(__TAURI_INVOKE("gradle_link_projects", { paths })),
 	/**
-	 *  The `.toml` of a version catalog the build imports as `group:artifact:version`, once a
-	 *  build has downloaded it.
+	 *  The `.toml` of a version catalog the build in `build_dir` imports as `group:artifact:version`,
+	 *  once a build has downloaded it.
 	 */
-	gradlePublishedCatalog: (coordinates: string) => typedError<string | null, IdeError>(__TAURI_INVOKE("gradle_published_catalog", { coordinates })),
+	gradlePublishedCatalog: (coordinates: string, buildDir: IpcPath) => typedError<string | null, IdeError>(__TAURI_INVOKE("gradle_published_catalog", { coordinates, buildDir })),
 	gradleUnlinkProjects: (paths: string[]) => typedError<BuildModel, IdeError>(__TAURI_INVOKE("gradle_unlink_projects", { paths })),
 	/**  Shows a GTK file chooser attached to `window`. `None` when the user cancels. */
 	gtkPickPaths: (options: GtkPickOptions) => typedError<IpcPath[] | null, IdeError>(__TAURI_INVOKE("gtk_pick_paths", { options })),
@@ -2159,7 +2160,7 @@ export const commands = {
 	 *  `doc` (its workspace member's, else the project's): PyCharm's "Import this name" for library
 	 *  symbols, which basedpyright offers for the project and the standard library only. The first
 	 *  request indexes the interpreter's `site-packages` in the background, and a change there
-	 *  re-indexes it; a request waits for the index until cancelled.
+	 *  re-indexes it; until the index is ready, a request reads the files containing `name`.
 	 */
 	navPythonLibraryImports: (doc: DocId, name: string, request: RequestId) => typedError<PythonImportCandidate[], IdeError>(__TAURI_INVOKE("nav_python_library_imports", { doc, name, request })),
 	/**  Like [`nav_resolve_module`], also in the installed packages and the standard library. */
@@ -25468,6 +25469,8 @@ export type VcsRoot = {
 	resolvedConflicts?: IpcPath[],
 	/**  The repository's worktree or git directory is missing or on an unmounted volume. */
 	unavailable?: boolean,
+	/**  With `unavailable`: a linked worktree that was deleted, which is nothing to warn about. */
+	deleted?: boolean,
 	/**  Monotonic token advancing when this repository's refs, HEAD, or branch config change. */
 	refsVersion?: number | null,
 	/**  Whether this Git repository has at least one tag, so tag lists can load lazily on expand. */
