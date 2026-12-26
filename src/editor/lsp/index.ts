@@ -39,11 +39,15 @@ import { semanticExtension } from "./semantic";
 import { usagesLensExtension } from "./codeLens";
 import { implementationsLens } from "./implementationLens";
 import { unimplementedFunctionsExtension } from "./semantic/cpp/unimplemented";
+import { unnecessaryBlockStatementExtension } from "./semantic/java/unnecessaryBlockStatement";
 import { unnecessaryLabelOnBreakStatementExtension } from "./semantic/java/unnecessaryLabelOnBreakStatement";
 import { arrowFunctionBracesExtension } from "./semantic/javascript/arrowFunctionBraces";
+import { forLoopReplaceableByWhileExtension } from "./semantic/java/forLoopReplaceableByWhile";
 import { operatorAssignmentExtension } from "./semantic/javascript/operatorAssignment";
 import { shorthandPropertyExtension } from "./semantic/javascript/shorthandProperty";
 import { stringConcatenationExtension } from "./semantic/javascript/stringConcatenation";
+import { traditionalArrayLiteralExtension } from "./semantic/php/traditionalArrayLiteral";
+import { phpUnnecessaryDoubleQuotesExtension } from "./semantic/php/unnecessaryDoubleQuotes";
 import { phpUnnecessaryStopStatementExtension } from "./semantic/php/unnecessaryStopStatement";
 import { autoImportExtension } from "./autoImport";
 import { importPopupExtension } from "./importPopup";
@@ -126,10 +130,15 @@ export function lspExtensions(ctx: EditorDocContext): Extension[] {
           stringConcatenationExtension(),
         ]
       : []),
-    ...(ctx.language === "java" ? [unnecessaryLabelOnBreakStatementExtension()] : []),
+    ...(ctx.language === "java"
+      ? [unnecessaryLabelOnBreakStatementExtension(), unnecessaryBlockStatementExtension()]
+      : []),
     ...(ctx.language === "php" ? [phpUnnecessaryStopStatementExtension()] : []),
+    ...(ctx.language === "php" ? [traditionalArrayLiteralExtension()] : []),
+    ...(ctx.language === "php" ? [phpUnnecessaryDoubleQuotesExtension()] : []),
     autoImportExtension(),
     ...(ctx.language === "python" ? [importPopupExtension()] : []),
+    ...(ctx.language === "java" ? [forLoopReplaceableByWhileExtension()] : []),
     jsxAttrValueExtension(ctx.language),
     ...(ctx.language === "csharp" ? [docCommentStubExtension] : []),
     ...(ctx.language === "python" ? [pythonDocstringCompletionExtension()] : []),
