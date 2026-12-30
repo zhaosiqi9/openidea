@@ -3899,8 +3899,11 @@ export const commands = {
 	vcsClone: (request: RequestId, url: string, dest: string, depth: number | null, githubLogin: string | null, onOutput: Channel<string>) => typedError<null, IdeError>(__TAURI_INVOKE("vcs_clone", { request, url, dest, depth, githubLogin, onOutput })),
 	/**  Moves a running clone/checkout task to the background so closing its dialog does not cancel it. */
 	vcsCloneBackground: (request: RequestId) => __TAURI_INVOKE<void>("vcs_clone_background", { request }),
-	/**  Commit hooks may run for a long time. Cancel with `cancel_request(request)`. */
-	vcsCommit: (repo: string | null, message: string, options: CommitOptions_Deserialize, request: RequestId) => typedError<string, IdeError>(__TAURI_INVOKE("vcs_commit", { repo, message, options, request })),
+	/**
+	 *  Commit hooks may run for a long time. Cancel with `cancel_request(request)`.
+	 *  `on_output` gets what the hooks of a successful Git commit printed.
+	 */
+	vcsCommit: (repo: string | null, message: string, options: CommitOptions_Deserialize, request: RequestId, onOutput: Channel<string>) => typedError<string, IdeError>(__TAURI_INVOKE("vcs_commit", { repo, message, options, request, onOutput })),
 	vcsCommitCrlfPaths: (repo: string, paths: string[], options: CommitOptions_Deserialize, request: RequestId) => typedError<IpcPath[], IdeError>(__TAURI_INVOKE("vcs_commit_crlf_paths", { repo, paths, options, request })),
 	/**
 	 *  What `commit` did to one file (`path`, relative to the repository), without listing the
@@ -17674,6 +17677,11 @@ export type MavenModel = {
 	/**  Build files changed since that sync. */
 	stale: boolean,
 	syncError: string | null,
+	/**
+	 *  Dependencies whose POM the last sync didn't find. The sync worked: only their own
+	 *  dependencies are unknown.
+	 */
+	missingPoms?: MissingPom[],
 };
 
 export type MavenPlugin = {
@@ -18573,6 +18581,17 @@ export type MethodStat = {
 	calls: number | null,
 	/**  Calls that were not recursive (`pstats`' primitive calls). */
 	primitiveCalls: number | null,
+};
+
+/**
+ *  A dependency of a Maven project whose POM Maven found nowhere. Maven only warns about it and
+ *  goes on without the dependency's own dependencies.
+ */
+export type MissingPom = {
+	/**  `groupId:artifactId:version`. */
+	dependency: string,
+	/**  Names of the projects that use it. */
+	modules: string[],
 };
 
 export type MobileConversation = {

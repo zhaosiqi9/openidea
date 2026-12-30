@@ -2271,7 +2271,12 @@ pub fn configure_tsconfig_plugins(cfg: &mut LanguageServerConfig, server_root: &
 /// The servers `language` uses after Settings › Language Servers: the
 /// definition's ones that aren't disabled, then the ones defined in settings for it.
 pub fn language_servers(language: &str, defined: &[LanguageServerConfig], s: &Settings) -> Vec<LanguageServerConfig> {
-    let enabled = |name: &str| s.language_servers.get(name).is_none_or(|ls| ls.enabled);
+    // Preserve the language list of projects that already registered web-ls as a custom server.
+    let enabled = |name: &str| {
+        s.language_servers.get(name).is_none_or(|ls| {
+            ls.enabled && (name != "web-ls" || ls.languages.is_empty() || ls.languages.iter().any(|l| l == language))
+        })
+    };
     let mut out: Vec<LanguageServerConfig> = defined.iter().filter(|c| enabled(&c.name)).cloned().collect();
     for (name, ls) in &s.language_servers {
         if ls.enabled && ls.languages.iter().any(|l| l == language) && !out.iter().any(|c| &c.name == name) {
@@ -2555,9 +2560,10 @@ fn maven_option_groups(options: &[String]) -> Vec<&[String]> {
 /// Whether the configuration sets the same option, including attached and long forms.
 fn sets_maven_option(args: &[String], group: &[String]) -> bool {
     let Some(flag) = group.first().and_then(|a| maven_option_flag(a)) else { return true };
+    if flag == "-Dmaven.repo.local" {
+        return ide_core::maven_config::local_repository_option(args).is_some();
+    }
     args.iter().any(|a| maven_option_flag(a) == Some(flag))
-        || (flag == "-Dmaven.repo.local"
-            && args.windows(2).any(|a| a[0] == "-D" && a[1].starts_with("maven.repo.local=")))
 }
 
 /// Settings options precede the goals. Tool-window checkbox profiles are additive;
