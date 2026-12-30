@@ -29,7 +29,7 @@ import { syntaxTree, toggleFold } from "@codemirror/language";
 import { acceptCompletion, completionStatus, moveCompletionSelection } from "@codemirror/autocomplete";
 import { executeAction, registerActions, type Action, type ActionContext } from "@/platform/actions";
 import { getContext, type ContextKeys } from "@/platform/context";
-import { activeEditor, focusedCellEditor, focusedDiffPane } from "@/editor/api";
+import { activeEditor, focusedCellEditor, focusedDiffPane, revealDiffPosition } from "@/editor/api";
 import { focusedSoftWrapSurface } from "@/workbench/softWrap";
 import {
   resetSurfaceFontZoom,
@@ -71,8 +71,10 @@ import {
   deleteToLogicalLineEnd,
   deleteToLogicalLineStart,
   hungryBackspace,
+  killSelectedRegion,
   killToWordEnd,
   killToWordStart,
+  saveToKillRing,
 } from "./cm/lineDeletion";
 import {
   emptyStack,
@@ -1290,6 +1292,16 @@ export function registerEditorActions(): () => void {
       category: "Editor Actions",
       keyWhen: "editorTextFocus || diffEditorFocus || embeddedEditorFocus",
     }),
+    edit("code.killSelectedRegion", "Kill Selected Region", (v) => killSelectedRegion(v), {
+      category: "Editor Actions",
+      keywords: ["cut", "emacs"],
+      keyWhen: "editorTextFocus || diffEditorFocus || embeddedEditorFocus",
+    }),
+    caret("code.saveToKillRing", "Save to Kill Ring", (v) => saveToKillRing(v), {
+      category: "Editor Actions",
+      keywords: ["copy", "emacs"],
+      keyWhen: "editorTextFocus || diffEditorFocus || embeddedEditorFocus",
+    }),
     edit("code.hungryBackspace", "Hungry Backspace", (v) => hungryBackspace(v), {
       category: "Editor Actions",
       keyWhen: "editorTextFocus || diffEditorFocus || embeddedEditorFocus",
@@ -2046,8 +2058,13 @@ export function registerEditorActions(): () => void {
       id: "navigate.gotoLine",
       title: "Go to Line:Column…",
       category: "Navigate",
-      when: EDITOR_WHEN,
-      run: () => useGotoLine.setState({ open: true }),
+      when: `${EDITOR_WHEN} || diffEditorFocus`,
+      enabled: ({ ctx }) => !ctx.diffEditorFocus || !!focusedDiffPane(false)?.state.facet(revealDiffPosition),
+      run: ({ ctx }) => {
+        // Capture the pane before the dialog takes focus.
+        const pane = ctx.diffEditorFocus ? focusedDiffPane(false) : undefined;
+        if (pane !== null) useGotoLine.setState({ open: true, pane });
+      },
     },
     {
       id: "navigate.back",

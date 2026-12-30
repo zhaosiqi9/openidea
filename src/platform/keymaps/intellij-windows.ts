@@ -123,6 +123,8 @@ export const intellijWindows: Record<string, string[]> = {
   "code.cutLineEnd": [],
   "code.killToWordStart": [],
   "code.killToWordEnd": [],
+  "code.killSelectedRegion": [],
+  "code.saveToKillRing": [],
   "code.hungryBackspace": [],
   "editor.swapSelectionBoundaries": [],
   "editor.toggleStickySelection": [],
@@ -274,6 +276,7 @@ export const intellijWindows: Record<string, string[]> = {
   "file.openProject": [],
   "file.newScratchFile": ["Ctrl+Alt+Shift+Insert"],
   "file.newScratchBuffer": [],
+  "file.showScratchFiles": [],
   "editor.closeTab": ["Ctrl+F4"],
   "toolwindow.closeContent": ["Ctrl+F4", "Ctrl+Shift+F4"],
   "editor.reopenClosedTab": [],
@@ -286,6 +289,7 @@ export const intellijWindows: Record<string, string[]> = {
   "file.lineSeparators.crLf": [],
   "file.lineSeparators.lf": [],
   "file.lineSeparators.cr": [],
+  "file.associateFileType": [],
   "editor.nextTab": ["Alt+Right"],
   "editor.prevTab": ["Alt+Left"],
   "editor.splitRight": [],
@@ -381,6 +385,7 @@ export const intellijWindows: Record<string, string[]> = {
   // Run / debug
   "run.run": ["Shift+F10"],
   "run.debug": ["Shift+F9"],
+  "run.recentTests": ["Ctrl+Shift+;"],
   "run.runContext": ["Ctrl+Shift+F10"],
   // In HTML editors (keyWhen) Run opens the browser; listed later, so it wins over run.runContext.
   "web.openInBrowser": ["Ctrl+Shift+F10"],
@@ -403,6 +408,7 @@ export const intellijWindows: Record<string, string[]> = {
   "debug.viewBreakpoints": ["Ctrl+Shift+F8"],
   "debug.removeAllBreakpoints": [],
   "debug.removeAllBreakpointsInFile": [],
+  "debug.unmuteOnFinish": [],
   "debug.resume": ["F9"],
   "debug.stepOver": ["F8"],
   "debug.stepInto": ["F7"],
@@ -451,6 +457,7 @@ export const intellijWindows: Record<string, string[]> = {
   "vcs.showDiffInNewWindow": [],
   "vcs.nextChange": ["Ctrl+Alt+Shift+Down"],
   "vcs.prevChange": ["Ctrl+Alt+Shift+Up"],
+  "vcs.showCurrentChange": [],
   // After Next / Previous Change: these win the shared keys in a tool window.
   "toolwindow.resizeLeft": ["Ctrl+Alt+Shift+Left"],
   "toolwindow.resizeRight": ["Ctrl+Alt+Shift+Right"],
@@ -559,6 +566,7 @@ export const intellijWindows: Record<string, string[]> = {
   "db.goToColumn": ["Ctrl+F12"],
   "db.submitChanges": ["Ctrl+Enter"],
   "db.revertChanges": ["Ctrl+Alt+Z"],
+  "db.previewChanges": [],
   // Data editor (table editor / result grid), IDEA's Console.TableResult.* defaults.
   "db.reloadPage": ["Ctrl+F5"],
   "db.autoRefresh": [],
@@ -617,6 +625,8 @@ export const intellijWindows: Record<string, string[]> = {
   "db.newTable": [],
   "db.newColumn": [],
   "db.copyReference": ["Ctrl+Alt+Shift+C"],
+  // Ctrl+D duplicates a data source and compares what else is selected: the later binding is tried first.
+  "db.compareSchemas": ["Ctrl+D"],
   "db.duplicateSource": ["Ctrl+D"],
   "db.ddlToClipboard": ["Ctrl+Alt+Shift+G"],
   "db.ddlToConsole": ["Ctrl+Alt+Shift+B"],

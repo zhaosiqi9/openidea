@@ -75,6 +75,7 @@ import { activateAgentDiffReview } from "./AgentDiffReview";
 import { registerSelectionButton } from "./selectionButton";
 import { registerReviewActions } from "./review/actions";
 import { reviewExtension } from "./review/editor";
+import { ReviewStatus } from "./review/ReviewStatus";
 import { sendToAgent } from "./terminalAgent";
 import { copyAgentReferenceActions, registerCopyAgentReference } from "./copyReference";
 import { diagnoseTestFailure, isTestFailure } from "./testFailure";
@@ -512,6 +513,13 @@ export function activate(): () => void {
       component: NewTaskTitleItem,
     }),
     registerStatusItem({ id: "agents.status", align: "right", priority: 3, title: "Agents", component: AgentsStatus }),
+    registerStatusItem({
+      id: "agents.review",
+      align: "right",
+      priority: 4,
+      title: "Agent Changes to Review",
+      component: ReviewStatus,
+    }),
     registerSelectionButton(),
     registerEditorContribution({ id: "agents.review", extensions: reviewExtension }),
     registerReviewActions(),
@@ -604,7 +612,8 @@ export function activate(): () => void {
         category: "Agents",
         when: "agentInputAvailable",
         // In a task view it wins over the editor's Go to Line; elsewhere it yields wherever that applies.
-        keyWhen: "!popupOpen && (agentSessionFocus || !(textEditorActive && (editorFocus || !toolWindowFocus)))",
+        keyWhen:
+          "!popupOpen && (agentSessionFocus || (!diffEditorFocus && !(textEditorActive && (editorFocus || !toolWindowFocus))))",
         run: () => inputSession()?.focusInput?.(),
       },
       {

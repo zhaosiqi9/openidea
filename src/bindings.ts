@@ -760,6 +760,11 @@ export const commands = {
 	features: CargoPackageFeature[],
 } | null, IdeError>(__TAURI_INVOKE("cargo_dependency_features", { doc, offset, request })),
 	clearCaches: () => typedError<ClearCachesResult, IdeError>(__TAURI_INVOKE("clear_caches")),
+	/**
+	 *  A number that changes whenever the clipboard does, without requesting its contents: an owner
+	 *  that does not answer blocks a read on macOS (#10098). None on Linux, which has no such number.
+	 */
+	clipboardChangeCount: () => typedError<number | null, IdeError>(__TAURI_INVOKE("clipboard_change_count")),
 	/**  Absolute paths on the clipboard, empty when it holds no file list. */
 	clipboardFileList: () => typedError<string[], IdeError>(__TAURI_INVOKE("clipboard_file_list")),
 	/**  Whether the clipboard holds files: cheap, for the Paste item's enabled state. */
@@ -834,6 +839,8 @@ export const commands = {
 	/**  Records the exact helper and destination reviewed in the local data-source dialog. */
 	dbApproveExternalTunnel: (source: DataSource_Deserialize) => typedError<null, IdeError>(__TAURI_INVOKE("db_approve_external_tunnel", { source })),
 	dbApproveJdbcSource: (source: DataSource_Deserialize) => typedError<null, IdeError>(__TAURI_INVOKE("db_approve_jdbc_source", { source })),
+	/**  Allows the local PostgreSQL password file for the destination reviewed in the dialog. */
+	dbApprovePgpass: (source: DataSource_Deserialize, reviewedHost: string | null) => typedError<null, IdeError>(__TAURI_INVOKE("db_approve_pgpass", { source, reviewedHost })),
 	dbCatalogTableDetails: (id: string, catalog: string, schema: string, table: string) => typedError<DbTableDetails, IdeError>(__TAURI_INVOKE("db_catalog_table_details", { id, catalog, schema, table })),
 	dbCatalogTablePage: (request: RequestId, id: string, catalog: string, schema: string, table: string, filter: string | null, sort: DbSortKey[], offset: number, limit: number) => typedError<DbTablePage, IdeError>(__TAURI_INVOKE("db_catalog_table_page", { request, id, catalog, schema, table, filter, sort, offset, limit })),
 	dbCompletion: (id: string) => typedError<DbCompletion, IdeError>(__TAURI_INVOKE("db_completion", { id })),
@@ -853,6 +860,7 @@ export const commands = {
 	dbDropDatabase: (id: string, database: string, statement: string) => typedError<null, IdeError>(__TAURI_INVOKE("db_drop_database", { id, database, statement })),
 	/**  What made the dump at `path` and whether it creates its own database (from its first bytes). */
 	dbDumpInfo: (path: string) => typedError<DbDumpInfo, IdeError>(__TAURI_INVOKE("db_dump_info", { path })),
+	dbEditStatements: (id: string, schema: string, table: string, edits: DbRowEdit[]) => typedError<string[], IdeError>(__TAURI_INVOKE("db_edit_statements", { id, schema, table, edits })),
 	dbExecute: (request: RequestId, id: string, statements: SqlStatement[], skip: number, maxRows: number, schema: string | null, cellLimit: number | null, console: string | null, consoleManual: boolean | null) => typedError<DbStatementOutcome[], IdeError>(__TAURI_INVOKE("db_execute", { request, id, statements, skip, maxRows, schema, cellLimit, console, consoleManual })),
 	/**  Executes one All-rows chunk, holding its read-only result in a cursor across chunks. */
 	dbExecuteCursor: (input: DbExecuteCursorRequest) => typedError<DbStatementOutcome[], IdeError>(__TAURI_INVOKE("db_execute_cursor", { input })),
@@ -872,6 +880,8 @@ export const commands = {
 	dbJdbcDriverClasses: (jars: string[]) => typedError<string[], IdeError>(__TAURI_INVOKE("db_jdbc_driver_classes", { jars })),
 	dbJdbcDrivers: () => typedError<DbJdbcDriver_Serialize[], IdeError>(__TAURI_INVOKE("db_jdbc_drivers")),
 	dbObjectDdl: (id: string, schema: string, kind: DbObjectKind, name: string) => typedError<string, IdeError>(__TAURI_INVOKE("db_object_ddl", { id, schema, kind, name })),
+	/**  Show the resolved SSH host and existing local permissions without reading any secrets. */
+	dbPgpassReview: (source: DataSource_Deserialize) => typedError<[string | null, boolean, boolean], IdeError>(__TAURI_INVOKE("db_pgpass_review", { source })),
 	dbReleaseConsole: (console: string, id: string | null) => typedError<null, IdeError>(__TAURI_INVOKE("db_release_console", { console, id })),
 	/**  Closes the cursor of one All-rows load (a cancelled/closed result or table view). */
 	dbReleaseCursor: (load: string) => typedError<null, IdeError>(__TAURI_INVOKE("db_release_cursor", { load })),
@@ -899,6 +909,7 @@ export const commands = {
 } | null, IdeError>(__TAURI_INVOKE("db_saved_catalog", { id })),
 	dbSchemaObjects: (id: string, schema: string) => typedError<DbSchemaObjects, IdeError>(__TAURI_INVOKE("db_schema_objects", { id, schema })),
 	dbSchemas: (id: string) => typedError<string[], IdeError>(__TAURI_INVOKE("db_schemas", { id })),
+	dbServerObjects: (id: string) => typedError<DbServerObjects, IdeError>(__TAURI_INVOKE("db_server_objects", { id })),
 	/**  `server_version_num` of the PostgreSQL server of target `id` (connects first). */
 	dbServerVersion: (id: string) => typedError<number, IdeError>(__TAURI_INVOKE("db_server_version", { id })),
 	dbSessionContext: (id: string) => typedError<DbSessionContext, IdeError>(__TAURI_INVOKE("db_session_context", { id })),
@@ -911,6 +922,7 @@ export const commands = {
 	dbSources: () => typedError<DataSource_Serialize[], IdeError>(__TAURI_INVOKE("db_sources")),
 	dbStatements: (id: string, text: string, from: number, to: number, request: number | null) => typedError<SqlStatement[], IdeError>(__TAURI_INVOKE("db_statements", { id, text, from, to, request })),
 	dbTableDetails: (id: string, schema: string, table: string) => typedError<DbTableDetails, IdeError>(__TAURI_INVOKE("db_table_details", { id, schema, table })),
+	dbTableElements: (id: string, schema: string) => typedError<DbTableElements[], IdeError>(__TAURI_INVOKE("db_table_elements", { id, schema })),
 	dbTableGrants: (id: string, schema: string, table: string) => typedError<DbTableGrant[], IdeError>(__TAURI_INVOKE("db_table_grants", { id, schema, table })),
 	dbTablePage: (request: RequestId, id: string, schema: string, table: string, filter: string | null, sort: DbSortKey[], offset: number, limit: number, cursor: string | null) => typedError<DbTablePage, IdeError>(__TAURI_INVOKE("db_table_page", { request, id, schema, table, filter, sort, offset, limit, cursor })),
 	dbTableSizes: (id: string, schema: string) => typedError<DbTableSize[], IdeError>(__TAURI_INVOKE("db_table_sizes", { id, schema })),
@@ -1216,6 +1228,8 @@ export const commands = {
 	dockerContainerStatsStream: (request: RequestId, endpoint: DockerEndpoint, id: string, onSample: Channel<DockerContainerStatsSample>) => typedError<null, IdeError>(__TAURI_INVOKE("docker_container_stats_stream", { request, endpoint, id, onSample })),
 	/**  Processes running inside a container (`docker top`). */
 	dockerContainerTop: (endpoint: DockerEndpoint, id: string) => typedError<DockerProcessList, IdeError>(__TAURI_INVOKE("docker_container_top", { endpoint, id })),
+	/**  Creates a network or volume. */
+	dockerCreate: (endpoint: DockerEndpoint, object: DockerObject, name: string) => typedError<null, IdeError>(__TAURI_INVOKE("docker_create", { endpoint, object, name })),
 	/**
 	 *  Saves (or clears, when both are `None`) the per-project, per-machine local resource limit
 	 *  override and applies any positive limit changes live via `docker update` without touching
@@ -3095,7 +3109,7 @@ export const commands = {
 } | null, IdeError>(__TAURI_INVOKE("run_cargo_targets", { file, request })),
 	runCloseStdin: (id: RunId) => typedError<null, IdeError>(__TAURI_INVOKE("run_close_stdin", { id })),
 	/**  Detected configs followed by user-defined ones (user ids win on conflict). */
-	runConfigs: () => typedError<RunConfig_Serialize[], IdeError>(__TAURI_INVOKE("run_configs")),
+	runConfigs: (retainedIds: string[] | null) => typedError<RunConfig_Serialize[], IdeError>(__TAURI_INVOKE("run_configs", { retainedIds })),
 	/**
 	 *  The file here of a path a run in a container of `target` printed (`/app/main.py`, a
 	 *  `site-packages` module in a traceback): in a folder of the project the container mounts,
@@ -10578,7 +10592,7 @@ export type DbAuth =
 /**  The user and password of the data source. */
 "userPassword" | 
 /**  The signed-in Windows account (SQL Server integrated security, Windows only). */
-"windows";
+"windows" | "pgpass";
 
 export type DbCatalogDatabase = {
 	name: string,
@@ -11021,6 +11035,32 @@ export type DbSequenceInfo = {
 	dataType: string,
 };
 
+export type DbServerObject = {
+	name: string,
+	/**  An extension's version, a foreign server's wrapper, an event trigger's event. */
+	detail?: string | null,
+};
+
+/**  The objects of one kind, by name; empty when there are none. */
+export type DbServerObjectGroup = {
+	kind: DbServerObjectKind,
+	objects: DbServerObject[],
+};
+
+/**  The kinds of objects that belong to no schema. */
+export type DbServerObjectKind = "accessMethod" | "cast" | "collation" | "eventTrigger" | "extension" | "foreignDataWrapper" | "foreignServer" | "language" | "linkedServer" | "login" | "publication" | "role" | "serverRole" | "tablespace" | "user";
+
+/**
+ *  The objects that belong to no schema. A kind the database doesn't have, or the login may not
+ *  read, is absent.
+ */
+export type DbServerObjects = {
+	/**  The server's: the same for each of its databases. */
+	server: DbServerObjectGroup[],
+	/**  Those of the database the target connects to. */
+	database: DbServerObjectGroup[],
+};
+
 /**  What a Snowflake session computes with and acts as, and what it may switch to. */
 export type DbSessionContext = {
 	/**  Empty: no warehouse is in use. */
@@ -11174,6 +11214,17 @@ export type DbTableDetails = {
 	persistence?: DbPersistence | null,
 };
 
+/**  The keys, indexes, checks and triggers of one table or view, as in its [`TableDetails`]. */
+export type DbTableElements = {
+	table: string,
+	/**  The primary key's columns, in key order; empty when there is none. */
+	primaryKey: string[],
+	indexes: DbIndexInfo[],
+	foreignKeys: DbForeignKey[],
+	triggers: DbTriggerInfo[],
+	checks: DbCheckInfo[],
+};
+
 /**
  *  One object privilege on a table: `grantee` may run `privilege` (`SELECT`, …), granted
  *  by `grantor` (unknown on MySQL), and may grant it on when `grantable`.
@@ -11195,6 +11246,8 @@ export type DbTableInfo = {
 	 *  `None` for plain tables and views; the parent may live in another schema.
 	 */
 	parent?: string | null,
+	/**  Made by the database itself (Oracle): a materialized view's log or a table of a domain index. */
+	generated?: boolean,
 };
 
 export type DbTableKind = "table" | "foreignTable" | "view" | "materializedView";
@@ -11466,6 +11519,8 @@ export type DebuggerSettings = {
 	showOnBreakpoint?: boolean,
 	focusAppOnBreakpoint?: boolean,
 	hideOnTermination?: boolean,
+	/**  Mute Breakpoints goes off once the last debug session ends. */
+	unmuteOnFinish?: boolean,
 	/**  A breakpoint or exception hit brings the Debug tool window's Threads & Variables tab to the front. */
 	variablesOnBreakpoint?: boolean,
 	breakpointsAnyFile?: boolean,
@@ -11474,6 +11529,8 @@ export type DebuggerSettings = {
 	inlineValues?: boolean,
 	/**  Data Views: list variables by name instead of the adapter's order. */
 	sortValues?: boolean,
+	/**  Data Views: leave null elements out of arrays and collections. */
+	hideNullElements?: boolean,
 	/**  Data Views: evaluate watches while the program runs, where the debugger can (JavaScript). */
 	liveWatches?: boolean,
 	valueTooltip?: boolean,
@@ -13370,6 +13427,8 @@ export type ExternalTool = {
 	workingDirectory?: string,
 	synchronizeAfter?: boolean,
 	openConsole?: boolean,
+	/**  Regular expressions with `$FILE_PATH$`, `$LINE$` and `$COLUMN$`: matching output links to the file. */
+	outputFilters?: string[],
 };
 
 /**  The files of an external an update fetched: another repository, at its own revision. */
@@ -18956,7 +19015,12 @@ export type NotebookCellDoc = {
 	uri: string,
 };
 
-export type NotebookEdit = { type: "setSource"; cell: string; source: string } | { type: "insertCell"; after: string | null; cellType: string } | { type: "deleteCell"; cell: string } | { type: "moveCell"; cell: string; before: string | null } | { type: "setCellType"; cell: string; cellType: string } | 
+export type NotebookEdit = { type: "setSource"; cell: string; source: string } | { type: "insertCell"; after: string | null; cellType: string } | 
+/**
+ *  Adds a copy of a cell, of this notebook or another one, with its outputs. It gets an
+ *  identity of its own: `copy.id` is not used.
+ */
+{ type: "pasteCell"; after: string | null; copy: NotebookCell } | { type: "deleteCell"; cell: string } | { type: "moveCell"; cell: string; before: string | null } | { type: "setCellType"; cell: string; cellType: string } | 
 /**
  *  Moves the start of a cell, `above`, into a new cell above it. The cell keeps `below`, its
  *  identity and its outputs: a code cell shows the result of its last lines.
@@ -22485,6 +22549,10 @@ export type RunOutputEvent = {
 export type RunSettings = {
 	/**  Target for configurations without an explicit target. Empty = local. */
 	defaultTarget?: string,
+	/**  Whether to populate the run configuration list from project files. */
+	autoDetectConfigurations?: boolean,
+	/**  Stable configuration kind ids. Saved configurations are never filtered. */
+	excludedConfigurationTypes?: string[],
 	confirmRerun?: boolean,
 	/**  Ask before closing a Run tab whose process is still running. */
 	confirmTerminate?: boolean,
