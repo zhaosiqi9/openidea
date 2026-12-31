@@ -2821,6 +2821,8 @@ export const commands = {
 	/**  Previous and new keys of the drafts carried by this open request. */
 	carriedUntitled?: { [key in string]: string } | null,
 } | null>("project_current"),
+	/**  A local image in the project to use when no custom icon is set, as a data URL. */
+	projectDetectIcon: (root: string) => typedError<string | null, IdeError>(__TAURI_INVOKE("project_detect_icon", { root })),
 	/**
 	 *  File › Rename Project…: the project's display name (title bar, recent
 	 *  projects); an empty `name` restores the folder name. Stored in the project's settings.
@@ -13166,6 +13168,8 @@ export type EditorTabPresentation = {
 export type EditorTabsSettings = {
 	/**  `top` | `bottom` | `none`. */
 	placement?: string,
+	/**  With `placement` left or right: each module's tabs together, under the module's name. */
+	groupByModule?: boolean,
 	multipleRows?: boolean,
 	/**  One row that doesn't fit: `scroll` the tabs panel | `squeeze` the tabs. */
 	oneRowOverflow?: string,
@@ -18203,6 +18207,11 @@ export type McpServerSettings_Deserialize = {
 	/**  Serve the tools on [`Self::address`] while the IDE runs. */
 	enabled?: boolean,
 	/**
+	 *  Let `claude` in a terminal connect to the project's window: its edits open in the diff viewer
+	 *  and it sees the selection. Independent of [`Self::enabled`].
+	 */
+	claudeCodeIde?: boolean,
+	/**
 	 *  Run the tools that change the project or start processes without asking first
 	 *  (IDEA's brave mode). Read from the IDE's own settings only, never a project's.
 	 */
@@ -18267,6 +18276,11 @@ export type McpServerSettings_Deserialize = {
 export type McpServerSettings_Serialize = {
 	/**  Serve the tools on [`Self::address`] while the IDE runs. */
 	enabled: boolean,
+	/**
+	 *  Let `claude` in a terminal connect to the project's window: its edits open in the diff viewer
+	 *  and it sees the selection. Independent of [`Self::enabled`].
+	 */
+	claudeCodeIde: boolean,
 	/**
 	 *  Run the tools that change the project or start processes without asking first
 	 *  (IDEA's brave mode). Read from the IDE's own settings only, never a project's.
@@ -18513,6 +18527,11 @@ preview?: boolean | null } | { type: "agentRun"; name: string; command: string; 
  *  breakpoint; with a path but no line, removes all of that file's breakpoints.
  */
 { type: "removeBreakpoints"; path: string | null; line: number | null } | 
+/**
+ *  Shows an edit an agent wants to make in the diff viewer, with Accept and Reject. The agent
+ *  writes the file itself. `old_text` is `None` for a new file.
+ */
+{ type: "reviewEdit"; path: IpcPath; oldText: string | null; newText: string } | 
 /**  Flushes the editor's pending breakpoint syncs before an agent reads the backend list. */
 { type: "flushBreakpoints" };
 
