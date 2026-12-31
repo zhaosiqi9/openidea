@@ -117,6 +117,10 @@ impl Drop for ChannelDropGuard {
 /// of a persistent daemon ([`crate::clients::Clients`]).
 pub trait PeerHandle: Send + Sync + 'static {
     fn current(&self) -> Option<Peer>;
+    /// The desktop that keeps the secrets of a command server window `window` made.
+    fn desktop_of(&self, _window: &str) -> Option<Peer> {
+        self.current()
+    }
     fn install(&self, peer: Peer) -> (u64, Option<Peer>);
     fn clear(&self, generation: u64) -> bool;
 }
@@ -517,8 +521,11 @@ pub fn client_accepts(event: &IdeEvent, trusted: bool) -> bool {
         | IdeEvent::RemoteConnectionLost { .. }
         | IdeEvent::UpdateStatusChanged { .. }
         | IdeEvent::UpdateAvailable { .. }
-        // Password prompts are answered on the machine that asks. Their ids are counted per process,
+        // Link and password prompts are answered on the machine that asks. Their ids are counted per process,
         // so one of the server would stand for a prompt of this machine.
+        | IdeEvent::UrlApiProbe { .. }
+        | IdeEvent::UrlApiConfirm { .. }
+        | IdeEvent::UrlApiConfirmDone { .. }
         | IdeEvent::Askpass { .. }
         | IdeEvent::AskpassDone { .. } => false,
         IdeEvent::McpRequest { .. }
@@ -818,7 +825,8 @@ impl Handler for ServerHandler {
                         ));
                     };
                     self.host.authorize_call(&c.window, trust, &c.args).map_err(error_reply)?;
-                    self.host.runtime.block_on(handler(c)).map_err(error_reply)
+                    let command = ide_ssh::secrets::called_by(c.window.clone(), handler(c));
+                    self.host.runtime.block_on(command).map_err(error_reply)
                 })();
                 for id in channels.unclaimed() {
                     end_channel(&*self.peer, id);

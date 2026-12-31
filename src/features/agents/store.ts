@@ -24,6 +24,7 @@ import type {
   AgentProvider,
   AgentRecordedChange,
   AgentSkillMode,
+  AgentSubagentType,
   AgentTask,
   Isolation,
   NewAgentBatchTarget,
@@ -122,7 +123,6 @@ import {
   HISTORY_KEY,
   HISTORY_SIZE,
   HOME,
-  MAX_STASHES,
   PINNED_MODELS_KEY,
   SESSION_LOCATION_KEY,
   cancelPendingComposerDrafts,
@@ -139,7 +139,7 @@ import {
   saveLastChoice,
   save,
   saveComposerDraftsImmediate,
-  saveStashes,
+  updateStashes,
   savedDraft,
   scheduleSaveComposerDraft,
   setDraftWorkspace,
@@ -486,11 +486,7 @@ export function stashComposerDraft(key: string): StashedPrompt | null {
   const draft = composerDraft(key);
   if (!canSend(draft)) return null;
   const entry = stashEntry(draft);
-  useAgents.setState((s) => {
-    const stashes = [entry, ...s.stashes].slice(0, MAX_STASHES);
-    saveStashes(stashes);
-    return { stashes };
-  });
+  useAgents.setState((s) => ({ stashes: updateStashes(s.stashes, [entry]) }));
   clearConsumedDraft(key, draft);
   focusComposer(key);
   return entry;
@@ -506,9 +502,7 @@ export function restoreStashedPrompt(key: string, stashId: string): boolean {
   if (preserved) drafts.push(preserved);
   const swap = drafts.filter(canSend).map(stashEntry);
   useAgents.setState((s) => {
-    const remaining = s.stashes.filter((entry) => entry.id !== stashId);
-    const stashes = [...swap, ...remaining].slice(0, MAX_STASHES);
-    saveStashes(stashes);
+    const stashes = updateStashes(s.stashes, swap, stashId);
     const queuedEdits = s.queuedEdits.has(key) ? new Map(s.queuedEdits) : s.queuedEdits;
     queuedEdits.delete(key);
     return { stashes, queuedEdits };
@@ -521,10 +515,8 @@ export function restoreStashedPrompt(key: string, stashId: string): boolean {
 /** Deletes a saved prompt stash by id. */
 export function deleteStashedPrompt(stashId: string) {
   useAgents.setState((s) => {
-    const stashes = s.stashes.filter((entry) => entry.id !== stashId);
-    if (stashes.length === s.stashes.length) return s;
-    saveStashes(stashes);
-    return { stashes };
+    if (!s.stashes.some((entry) => entry.id === stashId)) return s;
+    return { stashes: updateStashes(s.stashes, [], stashId) };
   });
 }
 
@@ -850,9 +842,14 @@ async function subscribeTasks(channel: Channel<AgentEvent>) {
   if (phoneServes("agent_subscribe_mobile") && typeof DecompressionStream !== "undefined") {
     try {
       const snapshot = await call(commands.agentSubscribeMobile(channel, windowLabel()));
-      const [tasks, commandsByIndex, indices] =
-        await decodeSnapshot<[AgentTask[], AgentCommand[], number[][]]>(snapshot);
-      for (const [i, task] of tasks.entries()) task.commands = indices[i]!.map((id) => commandsByIndex[id]!);
+      // An older host sends no subagents.
+      const [tasks, commandsByIndex, indices, subagentsByIndex = [], subagentIndices = []] =
+        await decodeSnapshot<[AgentTask[], AgentCommand[], number[][], AgentSubagentType[]?, number[][]?]>(snapshot);
+      for (const [i, task] of tasks.entries()) {
+        task.commands = indices[i]!.map((id) => commandsByIndex[id]!);
+        const subagents = subagentIndices[i];
+        if (subagents?.length) task.subagentTypes = subagents.map((id) => subagentsByIndex[id]!);
+      }
       return tasks;
     } catch (error) {
       if (

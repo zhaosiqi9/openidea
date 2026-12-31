@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { EditorSelection, EditorState } from "@codemirror/state";
+import { autocompletion, completionStatus, startCompletion } from "@codemirror/autocomplete";
+import { EditorSelection, EditorState, StateEffect } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type { InlineCompletionItem } from "@/bindings";
 
@@ -27,6 +28,7 @@ const {
 } = await import("./inlineCompletion");
 const { lspDoc } = await import("./lsp");
 const { clearBackoffs } = await import("./availability");
+const { useAiPolicy } = await import("@/platform/aiPolicy");
 
 const item = (insertText: string, extra: Partial<InlineCompletionItem> = {}): InlineCompletionItem => ({
   insertText,
@@ -42,6 +44,7 @@ afterEach(() => {
   views.splice(0).forEach((v) => v.destroy());
   vi.clearAllMocks();
   clearBackoffs();
+  useAiPolicy.setState({ projectNoai: false });
 });
 
 function editor(doc: string, caret = doc.length) {
@@ -75,6 +78,37 @@ describe("inline completion", () => {
     ).toBe(true);
     expect(ipc.lspInlineCompletion.mock.calls[0]!.slice(1)).toEqual([3, { line: 0, col: 10 }, true]);
     expect(ghostDom(view)).toBe("o(1);");
+  });
+
+  it("is suppressed by the project's .noai marker", async () => {
+    const view = editor("let x = ");
+    useAiPolicy.setState({ projectNoai: true });
+    expect(await requestInline(view, true)).toBe(false);
+    expect(ipc.lspInlineCompletion).not.toHaveBeenCalled();
+
+    useAiPolicy.setState({ projectNoai: false });
+    expect(await suggest(view, item("foo()"))).toBe(true);
+    expect(ipc.lspInlineCompletion).toHaveBeenCalledOnce();
+    expect(ghostDom(view)).toBe("foo()");
+  });
+
+  it.each(["before", "after"])("hides a suggestion arriving %s the lookup opens", async (when) => {
+    const view = editor("let x = ");
+    view.dispatch({
+      effects: StateEffect.appendConfig.of(
+        autocompletion({ override: [() => ({ from: 8, options: [{ label: "foo" }] })] }),
+      ),
+    });
+    if (when === "before") {
+      await suggest(view, item("bar"));
+      expect(ghostDom(view)).toBe("bar");
+    }
+    startCompletion(view);
+    await vi.waitFor(() => expect(completionStatus(view.state)).toBe("active"));
+    if (when === "after") await suggest(view, item("bar"));
+    expect(ghostDom(view)).toBeNull();
+    expect(acceptInline(view)).toBe(false);
+    expect(completionStatus(view.state)).toBe("active");
   });
 
   it("stays while the typed text matches it and goes when it doesn't", async () => {
