@@ -376,6 +376,8 @@ export const commands = {
 "group" | 
 /**  What the last turn changed, against the checkout as that turn started. */
 "lastTurn" | null) => typedError<null, IdeError>(__TAURI_INVOKE("agent_rollback_changes", { task, paths, view })),
+	/**  Searches the messages of the project's saved conversations. `cancel_request(request)` ends it. */
+	agentSearchHistory: (request: RequestId, query: string, limit: number) => typedError<AgentHistorySearchResult, IdeError>(__TAURI_INVOKE("agent_search_history", { request, query, limit })),
 	/**  Sends a queued message now, interrupting the current turn. */
 	agentSendQueuedNow: (task: string, queued: string) => typedError<null, IdeError>(__TAURI_INVOKE("agent_send_queued_now", { task, queued })),
 	/**  The agent's own session id for `task`, for resuming it in the agent's CLI. */
@@ -4170,6 +4172,7 @@ export const commands = {
 	branch: string | null,
 	commit: string,
 } | null) => typedError<null, IdeError>(__TAURI_INVOKE("vcs_restore_head", { repo, before, after, branch, checkout })),
+	vcsRestoreRevision: (paths: string[], rev: string) => typedError<null, IdeError>(__TAURI_INVOKE("vcs_restore_revision", { paths, rev })),
 	/**  "Restore" of the tag-deleted notification. */
 	vcsRestoreTag: (repo: string | null, deleted: DeletedTag) => typedError<null, IdeError>(__TAURI_INVOKE("vcs_restore_tag", { repo, deleted })),
 	vcsRestoreUnstaged: (paths: string[]) => typedError<null, IdeError>(__TAURI_INVOKE("vcs_restore_unstaged", { paths })),
@@ -5561,6 +5564,13 @@ export type AgentFormOption = {
 	description?: string,
 };
 
+export type AgentHistorySearchResult = {
+	/**  Best match first. */
+	results: AgentSearchTaskResult[],
+	/**  Changed conversations are still being read: the same search can find more later. */
+	indexing: boolean,
+};
+
 /**  An agent's own logo. Images are `data:` or HTTPS URLs, to be shown only as an `<img>`. */
 export type AgentIcon = {
 	/**  The files its own agent file names (`icon`, `iconDark`). */
@@ -6693,6 +6703,33 @@ export type AgentSample = {
 	output?: number | null,
 	cacheRead?: number | null,
 	cacheCreation?: number | null,
+};
+
+/**  A range in UTF-16 units of [`AgentSearchHit::snippet`]. */
+export type AgentSearchHighlight = {
+	start: number,
+	end: number,
+};
+
+/**  One message that matches. */
+export type AgentSearchHit = {
+	/**  The subagent whose conversation has the message; `None` for the task's own. */
+	subagentId: string | null,
+	/**  Its index in that conversation. */
+	entryIndex: number,
+	kind: AgentSearchHitKind,
+	snippet: string,
+	highlights: AgentSearchHighlight[],
+};
+
+/**  Who wrote a message found by a conversation search. */
+export type AgentSearchHitKind = "user" | "agent";
+
+/**  A task with matching messages, the best few of them in `top_hits`. */
+export type AgentSearchTaskResult = {
+	taskId: string,
+	matchCount: number,
+	topHits: AgentSearchHit[],
 };
 
 /**  Tools › Agents: Command Execution Policy (whitelist and blacklist patterns). */
