@@ -393,6 +393,8 @@ export const commands = {
 "lastTurn" | null) => typedError<null, IdeError>(__TAURI_INVOKE("agent_rollback_changes", { task, paths, view })),
 	/**  Searches the messages of the project's saved conversations. `cancel_request(request)` ends it. */
 	agentSearchHistory: (request: RequestId, query: string, limit: number) => typedError<AgentHistorySearchResult, IdeError>(__TAURI_INVOKE("agent_search_history", { request, query, limit })),
+	/**  Searches the messages of one saved task and its subagents. `cancel_request(request)` ends it. */
+	agentSearchTask: (request: RequestId, task: string, query: string, limit: number) => typedError<AgentTaskSearchResult, IdeError>(__TAURI_INVOKE("agent_search_task", { request, task, query, limit })),
 	/**  Sends a queued message now, interrupting the current turn. */
 	agentSendQueuedNow: (task: string, queued: string) => typedError<null, IdeError>(__TAURI_INVOKE("agent_send_queued_now", { task, queued })),
 	/**  The agent's own session id for `task`, for resuming it in the agent's CLI. */
@@ -6756,8 +6758,8 @@ export type AgentReviewFile = {
 	/**  A change still waits to learn who made it: the file cannot be decided on meanwhile. */
 	pending: boolean,
 	/**
-	 *  A new file no edit of the agent names: a command of the agent's likely made it, but
-	 *  someone else may have. Deleting it is confirmed apart.
+	 *  No edit of the agent names the file: a command of the agent's likely wrote it, but someone
+	 *  else may have. Undo of the whole queue, and deleting a new file, list it apart.
 	 */
 	unconfirmed: boolean,
 };
@@ -7531,6 +7533,15 @@ export type AgentTaskOrganization = {
 	groupOf: { [key in string]: string },
 	pinned: string[],
 	order: { [key in string]: string[] },
+};
+
+/**  Ranked messages matching a query inside one task and its subagents. */
+export type AgentTaskSearchResult = {
+	matchCount: number,
+	/**  Best match first, up to the requested limit. */
+	hits: AgentSearchHit[],
+	/**  Changed messages for this task are still being read: the same search can find more later. */
+	indexing: boolean,
 };
 
 /**  Which seat a task holds in a swarm. */
